@@ -1,12 +1,13 @@
 /* ==========================================================================
-   心錨 InnerAnchor V2 — Direct Input, Auto-Classification & Action Plan PWA
-   Zero external CDN dependencies | Offline-first | LocalStorage persistence
+   心錨 InnerAnchor V3 — Real Psychotherapist AI Mode + Offline-First PWA
+   Zero external CDN dependencies | Direct Gemini / OpenAI API | LocalStorage
    ========================================================================== */
 
 (function () {
   'use strict';
 
   const STORAGE_KEY = 'inner_anchor_state_v1';
+  const AI_CONFIG_KEY = 'inner_anchor_ai_config_v1';
   const INSTALL_DISMISS_KEY = 'inner_anchor_install_dismissed';
 
   // --------------------------------------------------------------------------
@@ -27,9 +28,7 @@
     if (!iso) return '';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return String(iso).slice(0, 10);
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${d.getFullYear()}/${m}/${day}`;
+    return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
   }
 
   function formatShortDate(iso) {
@@ -108,7 +107,51 @@
     el.textContent = msg;
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 3000);
+  }
+
+  // --------------------------------------------------------------------------
+  // Local AI Config (Stored ONLY on this device, never exported in JSON backup)
+  // --------------------------------------------------------------------------
+  function loadAIConfig() {
+    try {
+      const raw = localStorage.getItem(AI_CONFIG_KEY);
+      if (!raw) {
+        return {
+          provider: 'gemini',
+          apiKey: '',
+          model: 'gemini-2.5-flash',
+          baseUrl: 'https://api.openai.com/v1'
+        };
+      }
+      const parsed = JSON.parse(raw);
+      return {
+        provider: parsed.provider === 'openai' ? 'openai' : 'gemini',
+        apiKey: String(parsed.apiKey || '').trim(),
+        model: String(parsed.model || (parsed.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash')).trim(),
+        baseUrl: String(parsed.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '')
+      };
+    } catch (_) {
+      return { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash', baseUrl: 'https://api.openai.com/v1' };
+    }
+  }
+
+  let aiConfig = loadAIConfig();
+
+  function saveAIConfig(next) {
+    aiConfig = {
+      provider: next.provider === 'openai' ? 'openai' : 'gemini',
+      apiKey: String(next.apiKey || '').trim(),
+      model: String(next.model || '').trim() || (next.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash'),
+      baseUrl: String(next.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '')
+    };
+    try {
+      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(aiConfig));
+    } catch (_) {}
+  }
+
+  function isAIConnected() {
+    return Boolean(aiConfig.apiKey && aiConfig.apiKey.trim().length > 6);
   }
 
   // --------------------------------------------------------------------------
@@ -205,12 +248,7 @@
     const pPeer = 'p_demo_peer';
 
     return {
-      meta: {
-        version: 2,
-        isDemoMode: true,
-        theme: 'auto',
-        updatedAt: new Date().toISOString()
-      },
+      meta: { version: 3, isDemoMode: true, theme: 'auto', updatedAt: new Date().toISOString() },
       profile: {
         nickname: '我',
         motto: '情緒是浪，界線是錨；我不需要背負別人的風暴。',
@@ -336,6 +374,7 @@
           id: 'cnf_demo_1',
           date: daysAgoISO(5),
           domain: 'family',
+          aiGenerated: false,
           scenarioLabel: '被比較／催促人生進度',
           personId: pMom,
           personName: '媽媽',
@@ -343,50 +382,28 @@
           moodBefore: 8,
           moodAfter: 4,
           fact: '週日通話時，媽媽提到表姊剛升職，問我是不是該換更穩定的工作，還嘆氣說怕我以後辛苦。',
-          empathy: '聽到嘆氣與比較會瞬間湧上內疚跟窒息感非常正常，這不代表你的人生走錯了。',
-          otherTask: '媽媽對未知的焦慮、以及她習慣用比較來衡量安全感，這是她自己的情緒課題。',
-          myTask: '按自己的節奏做職涯評估，不陷入辯解，並在感到壓力時適時切換話題。',
-          distortions: ['把對方情緒當成我的責任', '把單一批評等同自我價值'],
-          reframe: '媽媽的嘆氣反映的是她對安全感的執著，不代表我不夠好。我可以收下關心，但把焦慮放回給她。',
+          empathy: '聽到電話那頭的嘆氣和「表姊剛升職」，心裡同時湧起一股「我是不是讓你失望了」的內疚，還有「為什麼我的努力你都看不見」的委屈，這兩種情緒拉扯在一起其實非常消耗人。',
+          otherTask: '媽媽對未知的焦慮、以及她習慣透過跟親友比較來確認安全感，這是她自己的情緒課題。',
+          myTask: '按自己的節奏評估職涯，不必急著在電話裡證明自己過得夠好，覺得胸口發悶時就溫和切開話題。',
+          distortions: ['把對方情緒當成我的責任'],
+          reframe: '媽媽的嘆氣反映的是她對安全感的執著，不是對你人生的判決。',
           scripts: {
-            gentle: '媽，我知道你是怕我太累才替我擔心。我現在的步調自己有把握，不用拿我跟別人比啦，我們聊你最近煮的菜好不好？',
-            firm: '謝謝你的關心，但每個人重視的生活不一樣，我不喜歡被拿來比較。工作的事我自己評估負責，這題先聊到這。',
+            gentle: '媽，我知道你是怕我太累才替我擔心。我現在的工作節奏自己有把握，不用拿我跟表姊比啦，你最近去公園散步還好嗎？',
+            firm: '謝謝你的關心，但每個人重視的生活不一樣，我不喜歡被拿來跟親戚比較。工作的事我自己評估負責，這題先聊到這。',
             decisive: '媽，每次聊到比較工作我壓力都很大。今天我先去忙了，改天我們能輕鬆聊聊生活再打給你。'
           },
-          nextSteps: ['不要試圖舉證反駁「其實我過得很好」，越解釋越容易陷入拉鋸。', '選一則上方話術直接收尾，掛完電話做 60 秒穩壓呼吸。']
-        },
-        {
-          id: 'cnf_demo_2',
-          date: daysAgoISO(4),
-          domain: 'work',
-          scenarioLabel: '臨時插單／加班過勞',
-          personId: pBoss,
-          personName: '主管 Alex',
-          emotions: ['焦慮', '緊繃'],
-          moodBefore: 7,
-          moodAfter: 3,
-          fact: '下午五點半 Alex 突然要一份跨季數據摘要，說明天早會前給比較保險。',
-          empathy: '臨下班被塞突發任務會讓人瞬間緊繃，害怕拒絕被貼標籤是很多認真工作者的共同反應。',
-          otherTask: '主管臨時承受壓力、沒有提前排程的急迫感，以及專案優先順序決策，是他的管理課題。',
-          myTask: '盤點合理工時，用文字拋出「優先級選擇題」，不默默硬吞過勞。',
-          distortions: ['應該句式（我應該討好/完美）'],
-          reframe: '主動溝通工時與優先級是專業與負責的表現；無底線透支反而傷害長期品質。',
-          scripts: {
-            gentle: '收到 Alex，這份摘要我可以支援。目前手上還有原訂專案在收尾，想確認這兩項哪一個明天早上最優先？',
-            firm: '這份數據摘要約需 3 小時。如果今晚先處理摘要，原本的專案進度會順延到明天下午，請確認這樣調整是否 OK？',
-            decisive: '今天工時已滿，為確保數據正確，我明天一早優先處理並在中午 12:00 前交付；若早會一定要用，建議先用上週既有數據。'
-          },
-          nextSteps: ['把回覆改成文字訊息留存紀錄，把「要犧牲哪一項」的決定權交回主管。', '送出後先離開螢幕喝口水，避免盯著對話框焦慮。']
+          nextSteps: ['不要在當下舉證反駁「其實我工作很好」，越辯解越容易拉長消耗。', '選一則話術收尾，掛完電話做 60 秒穩壓呼吸。'],
+          followUpQuestion: '你掛完這通電話之後，腦海裡反覆浮現最讓你不舒服的是她說的哪一句話？',
+          chat: []
         }
       ],
       moods: [
         { id: 'm_1', date: daysAgoISO(6), domain: 'work', score: 6, tag: '緊繃', note: '同事臨時丟報表，練習守住範圍', source: 'checkin' },
         { id: 'm_2', date: daysAgoISO(5), domain: 'family', score: 8, tag: '內疚煩躁', note: '媽媽通話比較工作（分析前）', source: 'conflict' },
         { id: 'm_3', date: daysAgoISO(5), domain: 'family', score: 4, tag: '慢慢回穩', note: '完成課題分離後降溫', source: 'conflict' },
-        { id: 'm_4', date: daysAgoISO(4), domain: 'work', score: 7, tag: '高壓焦慮', note: '傍晚臨時插單（分析前）', source: 'conflict' },
-        { id: 'm_5', date: daysAgoISO(4), domain: 'work', score: 3, tag: '冷靜篤定', note: '拋出排序選擇題後順利協調', source: 'conflict' },
-        { id: 'm_6', date: daysAgoISO(2), domain: 'family', score: 4, tag: '平穩', note: '通話穩住界線和平結束', source: 'checkin' },
-        { id: 'm_7', date: daysAgoISO(1), domain: 'work', score: 3, tag: '踏實', note: '下班準時關工作通知', source: 'checkin' }
+        { id: 'm_4', date: daysAgoISO(4), domain: 'work', score: 7, tag: '高壓焦慮', note: '傍晚臨時插單', source: 'checkin' },
+        { id: 'm_5', date: daysAgoISO(2), domain: 'family', score: 4, tag: '平穩', note: '通話穩住界線和平結束', source: 'checkin' },
+        { id: 'm_6', date: daysAgoISO(1), domain: 'work', score: 3, tag: '踏實', note: '下班準時關工作通知', source: 'checkin' }
       ],
       evidence: [
         {
@@ -412,7 +429,7 @@
 
   function createEmptyRealState(keepScripts = true, currentTheme = 'auto') {
     return {
-      meta: { version: 2, isDemoMode: false, theme: currentTheme, updatedAt: new Date().toISOString() },
+      meta: { version: 3, isDemoMode: false, theme: currentTheme, updatedAt: new Date().toISOString() },
       profile: {
         nickname: '我',
         motto: '先穩住呼吸，再守住界線。',
@@ -434,7 +451,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // State & UI
+  // State & Ephemeral UI
   // --------------------------------------------------------------------------
   let state = loadState();
 
@@ -474,15 +491,17 @@
   }
 
   const ui = {
-    activeTab: 'analyze', // 'analyze' | 'memory' | 'tools'
+    activeTab: 'analyze',
     composerText: '',
-    activeResultId: null, // currently displayed analysis card id
+    isAnalyzing: false,
+    isChatReplying: false,
+    activeResultId: null,
     historyFilter: 'all',
-    memorySubTab: 'people', // 'people' | 'me' | 'trend'
+    memorySubTab: 'people',
     peopleFilter: 'all',
     chartDomain: 'all',
     selectedMoodId: null,
-    toolsSubTab: 'breathe', // 'breathe' | 'scripts' | 'data'
+    toolsSubTab: 'breathe',
     scriptFilter: 'all',
     scriptSearch: '',
     scriptActiveTier: {},
@@ -492,7 +511,297 @@
   };
 
   // --------------------------------------------------------------------------
-  // Smart Offline Auto-Classification & Action Plan Engine
+  // Real Psychotherapist AI Engine (Gemini API + OpenAI-Compatible API)
+  // --------------------------------------------------------------------------
+  function buildMemoryContextForAI() {
+    const p = state.profile;
+    const parts = [];
+    parts.push('【當事人長期記憶檔案】');
+    parts.push(`- 稱呼：${p.nickname || '我'}`);
+    if (p.personalityTraits?.length) parts.push(`- 性格特質：${p.personalityTraits.join('、')}`);
+    if (p.coreNeeds) parts.push(`- 核心心理需求：${p.coreNeeds}`);
+    if (p.familyContext) parts.push(`- 家庭脈絡：${p.familyContext}`);
+    if (p.workContext) parts.push(`- 職場脈絡：${p.workContext}`);
+    if (state.values.length) {
+      parts.push('- 核心價值觀：' + state.values.map((v) => `${v.title}${v.why ? `(${v.why})` : ''}`).join('；'));
+    }
+    if (state.triggers.length) {
+      parts.push('- 已知情緒地雷：' + state.triggers.map((t) => `[${domainLabel(t.domain)}]${t.title}`).join('；'));
+    }
+    if (state.patterns.length) {
+      parts.push('- 常見內耗模式：' + state.patterns.map((pt) => `${pt.title}${pt.breaker ? `(有效中斷:${pt.breaker})` : ''}`).join('；'));
+    }
+    if (state.people.length) {
+      parts.push('\n【當事人重要人物記憶庫】');
+      state.people.slice(0, 10).forEach((person) => {
+        const hist = getPersonCombinedHistory(person).slice(0, 2);
+        parts.push(
+          `- ${person.name}（${domainLabel(person.domain)}・${person.relation || '關係'}，消耗度 ${person.drain}/10）` +
+            `${person.pattern ? `｜模式：${person.pattern}` : ''}` +
+            `${person.boundaries?.length ? `｜既有界線：${person.boundaries.join('；')}` : ''}` +
+            `${hist.length ? `｜最近紀錄：${hist.map((h) => h.summary.slice(0, 36)).join(' / ')}` : ''}`
+        );
+      });
+    }
+    if (state.notes.length) {
+      parts.push('\n【近期想法筆記】');
+      state.notes.slice(0, 3).forEach((n) => parts.push(`- ${n.title}：${n.content.slice(0, 60)}`));
+    }
+    return parts.join('\n');
+  }
+
+  function buildTherapistSystemPrompt(expectJson = false) {
+    const memory = buildMemoryContextForAI();
+    const base = `你是一位在台灣執業超過十年的資深諮商心理師，專長於原生家庭關係、職場心理壓力、阿德勒課題分離、認知行為治療（CBT）與溫和堅定的界線溝通。
+
+你的回覆原則（非常重要）：
+1. 絕對禁止官腔、禁止空泛雞湯、禁止罐頭標準化回覆、禁止高姿態說教。
+2. 你必須真正「聽見」當事人剛才輸入的具體事件細節、字裡行間的委屈、兩難與沒說出口的害怕，直接針對這一件具體的事回應，就像一對一坐在諮商室裡真誠對話一樣。
+3. 善用下方的「當事人長期記憶檔案」與「重要人物記憶庫」：如果這件事跟過去某位人物、地雷或內耗模式呼應，請自然溫柔地點出來。
+4. 給出的 3 種力道回覆話術（溫和緩衝／堅定清晰／果斷止損）必須完全為「這件具體的事、這個人」量身撰寫，使用台灣人真實會在 LINE、Teams 或當面講出口的自然口語，不要像翻譯書或公關稿。
+5. 使用自然溫暖的繁體中文（台灣用語）。
+6. 安全倫理：若當事人流露明確的自傷、輕生或立即危險意圖，請先以最溫柔穩定的語氣陪伴，並提供台灣 24 小時免費 1925 安心專線、張老師 1980 或生命線 1995。
+
+${memory}`;
+
+    if (!expectJson) {
+      return `${base}
+
+現在你正在與當事人針對剛才的事件進行延續對話。請直接用自然、有溫度、具體且深入的心理師口吻回覆（約 150～320 字），不需要再輸出 JSON，直接像真人心理師那樣回應他剛才說的顧慮或追問，必要時幫忙調整具體回覆台詞。`;
+    }
+
+    return `${base}
+
+請針對當事人剛輸入的事件，回傳「嚴格合法的 JSON 物件」（不要任何多餘說明文字），欄位格式如下：
+{
+  "domain": "family 或 work 或 self",
+  "personName": "事件中的主要對象稱呼（若已存在於人物記憶庫請沿用同名；若無特定對象請留空字串）",
+  "personRelation": "對象關係（如母親、父親、主管、同事、伴侶；無則空字串）",
+  "scenarioTitle": "為這次具體事件下一個精準貼切的小標題（14字內，反映具體細節而非籠統分類）",
+  "emotions": ["具體情緒1", "具體情緒2"],
+  "stressScore": 1到10的整數,
+  "therapistResponse": "以真人資深心理師口吻寫給當事人的深度回覆（200～360字，可分 2～3 段）：先精準承接他敘述裡的具體細節與背後沒說出口的感受，再溫柔拆解這段互動裡真正的心理拉扯或權力動態，讓他覺得『你真的看懂我發生什麼事了』。",
+  "otherTask": "針對這件具體事件，屬於對方自己該負責的部分（具體寫出細節）",
+  "myTask": "針對這件具體事件，當事人此刻真正要照顧好自己的部分（具體寫出細節）",
+  "distortions": ["偵測到的思維陷阱或內耗點（1～2個，若無可為空陣列）"],
+  "reframe": "一句切中這件事核心、能真正鬆開內疚或焦慮的新視角",
+  "scripts": {
+    "gentle": "針對這件具體事件的溫和緩衝實際台詞（台灣自然口語，可直接傳出去）",
+    "firm": "針對這件具體事件的堅定清晰實際台詞",
+    "decisive": "針對這件具體事件的果斷止損實際台詞"
+  },
+  "nextSteps": ["現在當下就能做的具體行動1", "具體行動2"],
+  "memoryUpdate": {
+    "newBoundary": "若從這次事件看出值得記進此人物檔案的一條具體界線請填寫，否則空字串",
+    "newTrigger": "若從這次事件發現當事人一個尚未記錄的情緒地雷請填寫，否則空字串"
+  },
+  "followUpQuestion": "最後以心理師身份溫柔拋出一個具體的延伸問題，邀請當事人繼續往下聊"
+}`;
+  }
+
+  function extractJSON(raw) {
+    const cleaned = String(raw || '')
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+    try {
+      return JSON.parse(cleaned);
+    } catch (_) {
+      const start = cleaned.indexOf('{');
+      const end = cleaned.lastIndexOf('}');
+      if (start !== -1 && end > start) {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      }
+      throw new Error('AI 回覆格式無法解析，請重試一次');
+    }
+  }
+
+  async function callLLM({ systemPrompt, messages, expectJson = false }) {
+    if (!isAIConnected()) throw new Error('尚未設定 AI API Key');
+
+    if (aiConfig.provider === 'gemini') {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        aiConfig.model
+      )}:generateContent?key=${encodeURIComponent(aiConfig.apiKey)}`;
+
+      const contents = messages.map((m) => ({
+        role: m.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: m.content }]
+      }));
+
+      const body = {
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: {
+          temperature: expectJson ? 0.72 : 0.78,
+          ...(expectJson ? { responseMimeType: 'application/json' } : {})
+        }
+      };
+
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const errMsg = data?.error?.message || `HTTP ${res.status}`;
+        throw new Error(`Gemini 連線錯誤：${errMsg}`);
+      }
+
+      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+      if (!text.trim()) throw new Error('Gemini 回傳內容為空，請稍後再試');
+      return text;
+    }
+
+    // OpenAI-compatible API
+    const url = `${aiConfig.baseUrl}/chat/completions`;
+    const body = {
+      model: aiConfig.model,
+      temperature: expectJson ? 0.72 : 0.78,
+      messages: [{ role: 'system', content: systemPrompt }, ...messages],
+      ...(expectJson ? { response_format: { type: 'json_object' } } : {})
+    };
+
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${aiConfig.apiKey}`
+      },
+      body: JSON.stringify(body)
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = data?.error?.message || `HTTP ${res.status}`;
+      throw new Error(`API 連線錯誤：${errMsg}`);
+    }
+    const text = data?.choices?.[0]?.message?.content || '';
+    if (!text.trim()) throw new Error('AI 回傳內容為空，請稍後再試');
+    return text;
+  }
+
+  async function runAIAnalysis(rawText) {
+    const systemPrompt = buildTherapistSystemPrompt(true);
+    const rawResp = await callLLM({
+      systemPrompt,
+      messages: [{ role: 'user', content: `以下是我剛剛發生的事，請以心理師視角完整回覆我：\n\n${rawText}` }],
+      expectJson: true
+    });
+
+    const parsed = extractJSON(rawResp);
+    const domain = ['family', 'work', 'self'].includes(parsed.domain) ? parsed.domain : 'self';
+    const score = Math.min(10, Math.max(1, Math.round(Number(parsed.stressScore) || 6)));
+    const pName = String(parsed.personName || '').trim();
+    const pRel = String(parsed.personRelation || '').trim();
+    const nowISO = new Date().toISOString();
+
+    // Link or create person automatically
+    let linkedPerson = null;
+    if (pName) {
+      linkedPerson = state.people.find(
+        (p) => p.name === pName || p.name.includes(pName) || pName.includes(p.name)
+      );
+      if (!linkedPerson) {
+        linkedPerson = {
+          id: uid(),
+          name: pName,
+          domain: domain === 'self' ? 'other' : domain,
+          relation: pRel || domainLabel(domain),
+          drain: score,
+          pattern: '由心理師對話自動建立，會隨互動紀錄累積。',
+          boundaries: parsed.memoryUpdate?.newBoundary ? [parsed.memoryUpdate.newBoundary] : [],
+          notes: '',
+          interactions: []
+        };
+        state.people.unshift(linkedPerson);
+      } else {
+        linkedPerson.drain = Math.round((Number(linkedPerson.drain) * 2 + score) / 3);
+      }
+    }
+
+    const alerts = findPersonalAlerts(rawText, domain, linkedPerson);
+
+    const record = {
+      id: uid(),
+      date: nowISO,
+      domain,
+      aiGenerated: true,
+      aiModel: aiConfig.model,
+      scenarioLabel: String(parsed.scenarioTitle || `${domainLabel(domain)}事件梳理`),
+      personId: linkedPerson ? linkedPerson.id : '',
+      personName: linkedPerson ? linkedPerson.name : pName,
+      emotions: Array.isArray(parsed.emotions) && parsed.emotions.length ? parsed.emotions.slice(0, 3) : ['緊繃'],
+      moodBefore: score,
+      moodAfter: Math.max(2, score - 2),
+      fact: rawText,
+      empathy: String(parsed.therapistResponse || ''),
+      otherTask: String(parsed.otherTask || ''),
+      myTask: String(parsed.myTask || ''),
+      distortions: Array.isArray(parsed.distortions) ? parsed.distortions.filter(Boolean) : [],
+      reframe: String(parsed.reframe || ''),
+      scripts: {
+        gentle: String(parsed.scripts?.gentle || ''),
+        firm: String(parsed.scripts?.firm || ''),
+        decisive: String(parsed.scripts?.decisive || '')
+      },
+      nextSteps: Array.isArray(parsed.nextSteps) ? parsed.nextSteps.filter(Boolean) : [],
+      followUpQuestion: String(parsed.followUpQuestion || '關於這件事，你現在心裡最卡、最放不下的點是什麼？可以繼續跟我說。'),
+      memorySuggest: {
+        newBoundary: String(parsed.memoryUpdate?.newBoundary || '').trim(),
+        newTrigger: String(parsed.memoryUpdate?.newTrigger || '').trim(),
+        savedBoundary: false,
+        savedTrigger: false
+      },
+      alerts,
+      chat: []
+    };
+
+    state.conflicts.unshift(record);
+    state.moods.push({
+      id: uid(),
+      date: nowISO,
+      domain,
+      score,
+      tag: record.emotions[0] || '緊繃',
+      note: `${record.personName ? record.personName + '：' : ''}${record.scenarioLabel}`,
+      source: 'conflict'
+    });
+
+    saveState();
+    return record;
+  }
+
+  async function sendFollowUpToAI(record, userReply) {
+    record.chat = record.chat || [];
+    record.chat.push({ role: 'user', content: userReply, date: new Date().toISOString() });
+    saveState();
+
+    const messages = [
+      { role: 'user', content: `我原本遇到的事件是：\n${record.fact}` },
+      {
+        role: 'assistant',
+        content: `${record.empathy}\n\n（課題分離：對方=${record.otherTask}；我=${record.myTask}）\n${record.followUpQuestion || ''}`
+      },
+      ...record.chat.map((m) => ({ role: m.role, content: m.content }))
+    ];
+
+    const reply = await callLLM({
+      systemPrompt: buildTherapistSystemPrompt(false),
+      messages,
+      expectJson: false
+    });
+
+    record.chat.push({ role: 'assistant', content: reply.trim(), date: new Date().toISOString() });
+    saveState();
+    return reply;
+  }
+
+  // --------------------------------------------------------------------------
+  // Offline Fallback Analyzer (Honest, clearly labeled when no API key is set)
   // --------------------------------------------------------------------------
   const ROLE_DETECTORS = [
     { regex: /(我媽|老媽|媽媽|母親)/, name: '媽媽', relation: '母親', domain: 'family' },
@@ -510,29 +819,21 @@
 
   const LEXICON = {
     family: ['媽', '爸', '父母', '家人', '家裡', '親戚', '長輩', '表姊', '表哥', '姊', '妹', '哥', '弟', '婆', '公公', '老公', '老婆', '回家', '過年', '孝順', '結婚', '催婚', '生小孩', '為你好', '養你', '唸', '碎念', '情勒', '情緒勒索', '搬出去', '住家裡', '相親'],
-    work: ['主管', '老闆', '經理', '總監', '同事', '前輩', '客戶', '公司', '職場', '工作', '加班', '下班', '開會', '會議', '簡報', '報表', '專案', '需求', '插單', '急件', '甩鍋', '推責', '黑鍋', '績效', '考績', '離職', '加薪', '請假', '休假', '群組', '訊息', '信件', 'mail', 'deadline', '趕件', 'pua', '專案', '交件', '交付'],
+    work: ['主管', '老闆', '經理', '總監', '同事', '前輩', '客戶', '公司', '職場', '工作', '加班', '下班', '開會', '會議', '簡報', '報表', '專案', '需求', '插單', '急件', '甩鍋', '推責', '黑鍋', '績效', '考績', '離職', '加薪', '請假', '休假', '群組', '訊息', '信件', 'mail', 'deadline', '趕件', 'pua', '交件', '交付'],
     self: ['睡不著', '失眠', '內耗', '反芻', '自責', '沒用', '好累', '崩潰', '提不起勁', '自我懷疑', '孤單', '空虛', '迷惘', '重播', '已讀', '腦補', '完美主義']
   };
 
-  function detectPerson(text) {
-    // 1. Check existing saved people first (prefer longest name match)
+  function detectPersonOffline(text) {
     const sorted = [...state.people].sort((a, b) => (b.name || '').length - (a.name || '').length);
     for (const p of sorted) {
-      if (p.name && text.includes(p.name)) {
-        return { person: p, isNew: false };
-      }
+      if (p.name && text.includes(p.name)) return { person: p, isNew: false };
     }
-    // Check partial English or surname tokens in saved people (e.g. "Alex" in "主管 Alex")
     for (const p of sorted) {
       const tokens = (p.name || '').split(/\s+/).filter((t) => t.length >= 2);
-      if (tokens.some((tok) => text.toLowerCase().includes(tok.toLowerCase()))) {
-        return { person: p, isNew: false };
-      }
+      if (tokens.some((tok) => text.toLowerCase().includes(tok.toLowerCase()))) return { person: p, isNew: false };
     }
-    // 2. Check common Taiwanese Mandarin role keywords
     for (const r of ROLE_DETECTORS) {
       if (r.regex.test(text)) {
-        // Check if a person with same relation already exists
         const byRel = state.people.find((p) => p.name === r.name || p.relation === r.relation);
         if (byRel) return { person: byRel, isNew: false };
         return {
@@ -542,7 +843,7 @@
             domain: r.domain,
             relation: r.relation,
             drain: 6,
-            pattern: '由傾訴紀錄自動建立，可在記憶庫補充對方慣性模式。',
+            pattern: '由傾訴紀錄自動建立。',
             boundaries: [],
             notes: '',
             interactions: []
@@ -554,40 +855,27 @@
     return { person: null, isNew: false };
   }
 
-  function detectDomain(text, matchedPerson) {
+  function detectDomainOffline(text, matchedPerson) {
     const low = text.toLowerCase();
     let scores = { family: 0, work: 0, self: 0 };
-
-    if (matchedPerson && (matchedPerson.domain === 'family' || matchedPerson.domain === 'work')) {
-      scores[matchedPerson.domain] += 3;
-    }
-
-    LEXICON.family.forEach((w) => {
-      if (low.includes(w)) scores.family += 2;
-    });
-    LEXICON.work.forEach((w) => {
-      if (low.includes(w)) scores.work += 2;
-    });
-    LEXICON.self.forEach((w) => {
-      if (low.includes(w)) scores.self += 1.5;
-    });
-
+    if (matchedPerson && (matchedPerson.domain === 'family' || matchedPerson.domain === 'work')) scores[matchedPerson.domain] += 3;
+    LEXICON.family.forEach((w) => { if (low.includes(w)) scores.family += 2; });
+    LEXICON.work.forEach((w) => { if (low.includes(w)) scores.work += 2; });
+    LEXICON.self.forEach((w) => { if (low.includes(w)) scores.self += 1.5; });
     if (scores.work > scores.family && scores.work >= scores.self) return 'work';
     if (scores.family >= scores.work && scores.family > 0 && scores.family >= scores.self) return 'family';
-    if (scores.self > 0) return 'self';
     return 'self';
   }
 
-  function detectEmotionsAndScore(text) {
+  function detectEmotionsOffline(text) {
     const map = [
-      { kw: ['崩潰', '受不了', '喘不過氣', '想哭', '快炸', '窒息', '崩', '氣死', '發抖'], tag: '高壓窒息', weight: 9 },
-      { kw: ['內疚', '愧疚', '對不起', '不孝', '自責', '是不是我不好', '我的錯'], tag: '內疚自責', weight: 7 },
-      { kw: ['生氣', '火大', '氣', '不爽', '扯', '憑什麼', '怒', '罵'], tag: '憤怒委屈', weight: 8 },
+      { kw: ['崩潰', '受不了', '喘不過氣', '想哭', '快炸', '窒息', '氣死'], tag: '高壓窒息', weight: 9 },
+      { kw: ['內疚', '愧疚', '對不起', '不孝', '自責', '我的錯'], tag: '內疚自責', weight: 7 },
+      { kw: ['生氣', '火大', '氣', '不爽', '憑什麼', '怒', '罵'], tag: '憤怒委屈', weight: 8 },
       { kw: ['委屈', '難過', '心寒', '受傷', '不被理解', '孤單'], tag: '委屈難過', weight: 7 },
       { kw: ['焦慮', '緊張', '怕', '擔心', '害怕', '不敢', '壓力'], tag: '焦慮緊繃', weight: 7 },
-      { kw: ['煩', '累', '疲憊', '無力', '心累', '不想面對', '耗竭', '倦怠'], tag: '疲憊耗竭', weight: 6 }
+      { kw: ['煩', '累', '疲憊', '無力', '心累', '耗竭'], tag: '疲憊耗竭', weight: 6 }
     ];
-
     const found = [];
     let maxW = 5;
     for (const item of map) {
@@ -597,350 +885,81 @@
       }
     }
     if (!found.length) found.push('緊繃內耗');
-    const score = Math.min(10, Math.max(4, maxW + (found.length >= 3 ? 1 : 0)));
-    return { emotions: found.slice(0, 3), score };
-  }
-
-  function detectDistortions(text) {
-    const traps = [];
-    if (/(內疚|怕.*生氣|不敢拒絕|怕.*不開心|對不起|不配合|討厭我|不好意思)/.test(text)) {
-      traps.push('把對方情緒當成我的責任');
-    }
-    if (/(一定覺得|是不是覺得|已讀|臉色|冷淡|腦補|針對我)/.test(text)) {
-      traps.push('讀心術／預設最壞解讀');
-    }
-    if (/(應該|不能拒絕|必須|完美|撐住)/.test(text)) {
-      traps.push('應該句式（要求自己無條件配合）');
-    }
-    if (/(完蛋|毀了|永遠|每次都|受不了|沒救)/.test(text)) {
-      traps.push('災難化／全盤放大');
-    }
-    if (/(沒用|不夠好|失敗|很差|不爭氣|否定)/.test(text)) {
-      traps.push('把單一事件等同自我價值');
-    }
-    if (!traps.length) traps.push('過度承擔他人情緒與期待');
-    return traps;
-  }
-
-  function classifyScenario(text, domain) {
-    const has = (re) => re.test(text);
-    if (domain === 'family') {
-      if (has(/(比較|表姊|表哥|別人|人家|薪水|換工作|結婚|催婚|生小孩|年紀|穩定)/)) return 'fam_compare';
-      if (has(/(吵架|大吼|罵|兇|甩門|冷戰|翻舊帳|指責|失控|氣死)/)) return 'fam_conflict_heat';
-      if (has(/(隱私|存款|多少錢|花錢|查勤|管太多|房間|私事|干涉生活)/)) return 'fam_privacy_money';
-      if (has(/(為你好|嘆氣|情勒|情緒勒索|內疚|養你|失望|不孝|逼我|唸)/)) return 'fam_guilt_control';
-      return 'fam_general';
-    }
-    if (domain === 'work') {
-      if (has(/(下班|週末|假日|半夜|晚上.*訊息|休假|群組.*回|秒回)/)) return 'work_afterhours';
-      if (has(/(甩鍋|推責|黑鍋|推給我|怪罪|罵我|公開|指責|否定|pua|檢討|不是我的錯)/)) return 'work_blame_pua';
-      if (has(/(同事|順手|幫個忙|幫忙|不公平|推工作|分擔)/) && !has(/(主管|老闆|經理)/)) return 'work_colleague_boundary';
-      if (has(/(插單|急件|臨時|加班|做不完|爆表|排程|deadline|趕|塞工作|今天要|明天早會)/)) return 'work_urgent_overload';
-      return 'work_general';
-    }
-    if (has(/(睡不著|重播|反芻|已讀|腦補|一直想|後悔|剛剛)/)) return 'self_rumination';
-    return 'self_burnout';
-  }
-
-  function buildScenarioPlan(scenarioKey, personName) {
-    const who = personName || '對方';
-    const plans = {
-      fam_guilt_control: {
-        label: '家庭情緒勒索／「為你好」式干涉',
-        empathy: `被${who}用擔心、嘆氣或「為你好」施壓時，胸口發緊、覺得內疚是非常自然的反應——但「愛你」跟「控制你的選擇」是兩件事。`,
-        otherTask: `${who}內心的不安全感、對未知的焦慮，以及期待你照他的劇本走，這是他自己要消化的課題。`,
-        myTask: '辨認自己真正想要的生活步調，溫和但堅定地守住決定權，不用透過順從來安撫對方。',
-        reframe: '收下對方出發點裡的關心，同時把「焦慮與控制」放回給他；堅持自己的人生不是不孝。',
-        scripts: {
-          gentle: '我知道你是擔心我、希望我好，謝謝你提醒。這件事我心裡有自己的評估，等我有需要再跟你討論好嗎？',
-          firm: '謝謝你的關心，但這個決定影響的是我自己的生活，我會自己承擔結果，這部分就照我的節奏來。',
-          decisive: '我已經聽到你的想法了，這件事我決定好了就不再重複討論，我們聊點別的吧。'
-        },
-        nextSteps: [
-          '不陷入「舉證說服對方認同我」的迴圈，越解釋只會給對方越多切入點。',
-          '複製上方一則最適合今天能量的回覆，說完就主動轉換話題或結束對話。'
-        ],
-        starterBoundary: '不當場爭辯對錯，人生決定只告知結果、不展開細節'
-      },
-      fam_compare: {
-        label: '被比較／催促人生進度',
-        empathy: `被${who}拿去跟別人比較真的很讓人挫敗又煩躁，你的努力與步調本來就不需要用別人的標準來打分數。`,
-        otherTask: `${who}習慣用單一標準衡量成功與安全感，那是他的價值觀框架，不是你的成績單。`,
-        myTask: '停止試圖向對方證明自己過得夠好，當話題滑向比較時直接把門關上。',
-        reframe: '每個人的起點與重視的價值都不同；對方說出比較，反映的是他的眼界，完全不能定義你的價值。',
-        scripts: {
-          gentle: '每個人走的路跟重視的東西都不太一樣，我現在的步調對我來說剛剛好，放心啦。',
-          firm: '我不喜歡被拿來跟別人比較，這會讓我覺得很有壓力。我們聊彼此最近的生活就好。',
-          decisive: '如果接下來都要一直比較誰比較好，那我先去忙我的事，等我們能好好說話再聊。'
-        },
-        nextSteps: [
-          '在心裡默念：「別人的進度表不是我的人生考卷。」',
-          '挑一則上方話術直接切斷比較話題，結束後去看一則自己的力量證據。'
-        ],
-        starterBoundary: '話題進入比較或催促時，不辯解直接轉移話題或結束對話'
-      },
-      fam_conflict_heat: {
-        label: '家庭對話升溫／爭執指責',
-        empathy: `當${who}語氣升高甚至指責時，大腦會立刻進入戰或逃模式，你不需要在情緒最高點把事情「講贏」。`,
-        otherTask: `${who}沒有辦法好好表達需求而情緒失控，那是他需要自己負責的溝通方式。`,
-        myTask: '先保護自己的心理安全與神經系統，果斷拉開物理或通話距離，等雙方冷靜再決定要不要談。',
-        reframe: '暫時離開現場不是逃避或輸掉，而是拒絕讓關係繼續互相傷害的成熟止損。',
-        scripts: {
-          gentle: '我們現在都講得有點急了，我怕說出傷人的話，先各自休息一下，晚點冷靜再聊。',
-          firm: '你現在這個語氣讓我沒辦法冷靜溝通，我先掛電話（先回房間），等彼此平靜一點我們再談。',
-          decisive: '我願意溝通，但不接受用吼叫或指責的方式對話。今天先到這裡，明天再聯絡。'
-        },
-        nextSteps: [
-          '立刻先點上方「60 秒穩壓呼吸」把心跳拉下來，不要在氣頭上繼續傳長文。',
-          '如果對方持續傳情緒化訊息，先設為靜音至少 2 小時。'
-        ],
-        starterBoundary: '對方語氣升高或開始指責時，立刻暫停對話先離場降溫'
-      },
-      fam_privacy_money: {
-        label: '隱私、金錢或生活細節越界',
-        empathy: `被${who}不斷追問私事或生活細節會讓人有種喘不過氣的窒息感，成年人保有隱私是天經地義的權利。`,
-        otherTask: `${who}想知道所有細節來換取安心感，那是他的掌控習慣，你沒有義務全盤交代。`,
-        myTask: '練習「低資訊量回應」，只分享你願意公開的部分，禮貌守住心理與財務空間。',
-        reframe: '不交代細節並不是疏遠或不誠實，而是幫彼此保留最舒服的距離。',
-        scripts: {
-          gentle: '最近一切都還穩定，不用替我操心，有重要消息一定第一時間跟你說。',
-          firm: '財務跟私人生活我想保留一點自己的空間，這部分我都有好好規劃，放心就好。',
-          decisive: '這個問題我之前說過不方便回答，請尊重我的界線，我們聊別的吧。'
-        },
-        nextSteps: [
-          '採取「報喜不報細節」原則，回答控制在兩句話以內。',
-          '對方繼續追問時，用重複唱片法溫和重複同一句即可，不必找新理由。'
-        ],
-        starterBoundary: '財務、感情與私人安排只給概要，不展開細節'
-      },
-      fam_general: {
-        label: '家庭期待與界線消耗',
-        empathy: `面對${who}帶來的壓力，常常夾雜著愛與疲憊，你有權利在意家人，同時也先照顧好自己的能量。`,
-        otherTask: `${who}的期待、情緒起伏與想法，終究屬於他自己的人生課題。`,
-        myTask: '覺察自己現在的能量水位，只承擔在自己負荷範圍內的付出與回應。',
-        reframe: '健康的愛不需要靠自我消耗來證明；先把自己安頓好，關係才有長久的空間。',
-        scripts: {
-          gentle: '我有聽到你的想法，這件事讓我消化整理一下，晚點再跟你說我的安排。',
-          firm: '謝謝你的關心，這部分我會依自己的狀態來安排，請給我一點空間處理。',
-          decisive: '我現在真的需要休息與空間，這件事今天就先討論到這裡。'
-        },
-        nextSteps: [
-          '先給自己 15 分鐘緩衝，不需要立刻答應任何會讓事後委屈的要求。',
-          '把這件事最讓你卡住的一點留存下來，之後遇到同場景直接套用界線。'
-        ],
-        starterBoundary: '感到壓力時先延後回應，不在當下勉強答應'
-      },
-      work_urgent_overload: {
-        label: '臨時插單／工時過載壓力',
-        empathy: '突然被塞急件卻沒有調整原排程，任誰都會瞬間焦慮。你害怕拒絕被貼標籤，其實只是因為你很負責任。',
-        otherTask: '需求臨時變動、排程沒提前規劃，以及「要犧牲哪項任務」的取捨，是決策者與管理層的課題。',
-        myTask: '客觀呈現目前手上任務與所需工時，用文字把優先級選擇題交回給對方。',
-        reframe: '主動溝通工時上限與排程取捨是高階專業能力，不是不配合；硬吞過勞反而提高出錯風險。',
-        scripts: {
-          gentle: `收到，這個新需求我可以支援。目前手上還有原訂任務在趕，想跟${who === '對方' ? '你' : who}確認哪一項優先往後移，確保品質都顧到？`,
-          firm: '可以處理這項急件，但依目前工時，今天完成這件的話，原訂進度需順延到明天下午，請文字確認這樣調整是否 OK？',
-          decisive: '目前工時已滿載，為確保交付正確性，若要插入此項目請明確指定暫緩的工作；否則我將於明天上午優先處理。'
-        },
-        nextSteps: [
-          '立刻改用文字訊息／信件回覆，列出「現有任務 A」與「新急件 B」請對方二選一。',
-          '不要幫對方自己吞下加班，等對方確認取捨後再開始動作。'
-        ],
-        starterBoundary: '口頭急單一律用文字確認優先順序與原任務順延'
-      },
-      work_blame_pua: {
-        label: '職場甩鍋／模糊指責與否定',
-        empathy: '被不公平歸責或語氣否定時，第一時間覺得委屈、腦袋空白很正常——但別人的情緒宣洩不等於你的專業有問題。',
-        otherTask: `${who}想轉移責任或無法冷靜處理問題的焦慮，是對方自己的專業與情緒課題。`,
-        myTask: '抽離情緒字眼，只收集客觀時間軸、對話紀錄與交付證據，就事論事釐清下一步。',
-        reframe: '職場上的情緒化指責反映的是對方的失控或推責，絕不代表我能力差；事實與紀錄站在我這邊。',
-        scripts: {
-          gentle: '我們先對齊一下客觀時間軸避免誤會，上次確認的分工是……我們看看接下來怎麼補齊最快。',
-          firm: '針對這個環節，我有保留當時的訊息與交付紀錄，我的部分已依約完成。現在需要確認的是後續由誰接手。',
-          decisive: '我可以協助盤點解決方案，但不承擔不屬於我權責範圍的歸責。建議直接依書面紀錄釐清。'
-        },
-        nextSteps: [
-          '先截圖或整理相關信件／對話時間軸，保護自己永遠比當場吵贏更重要。',
-          '只針對「事實與下一步」回覆，完全忽略對方帶有貶低意味的形容詞。'
-        ],
-        starterBoundary: '涉及權責爭議一律回歸書面紀錄與客觀時間軸，不吸收情緒化指責'
-      },
-      work_afterhours: {
-        label: '下班或休假訊息轟炸',
-        empathy: '下班後手機還一直跳工作通知，神經根本沒辦法真正關機。你需要休息不是偷懶，是為了明天還能走下去。',
-        otherTask: `${who}習慣在非上班時間發訊息或感到焦急，那是他的工作節奏，不代表你必須 24 小時待命。`,
-        myTask: '判斷是否真為「系統癱瘓級緊急事件」；若不是，安心延後到上班時間處理並建立預期。',
-        reframe: '沒有秒回非緊急訊息並不會讓你失去專業度，反而能讓大家學會尊重你的工作時段。',
-        scripts: {
-          gentle: '（隔日上班再回）早安！剛看到訊息，這件事我今天早上優先處理，有進度馬上更新給你。',
-          firm: '目前已經下班手邊沒有電腦，除非影響線上緊急維運，我會在明天上午 9:30 前回覆完整進度。',
-          decisive: '非上班時段我會關閉工作通知以確保隔天效率，這項需求我已記下，明天上班時間統一處理。'
-        },
-        nextSteps: [
-          '如果不是立刻會造成重大損失的緊急事故，現在就先不要點開「已讀」。',
-          '把工作群組通知關靜音直到明天上班時間，讓大腦正式下班。'
-        ],
-        starterBoundary: '非上班時段除非緊急維運不秒回，統一於次日上班優先處理'
-      },
-      work_colleague_boundary: {
-        label: '同事越界推工作／「順手幫忙」',
-        empathy: '平級同事說「順手幫一下」最讓人為難，答應了委屈自己，拒絕又怕被說小氣。其實守住職責邊界才不會埋下日後怨氣。',
-        otherTask: `${who}自己任務的進度安排與人力協調，是他自己該向主管反應的課題。`,
-        myTask: '先看自己手邊排程，若超出負荷就禮貌拒絕，或明確劃出極小的協助邊界（例如只給範本、不代做）。',
-        reframe: '拒絕不屬於我的工作，並不是不友善，而是對自己原本專案的負責。',
-        scripts: {
-          gentle: '我這兩天自己的專案也滿趕的，沒辦法幫你直接做完，不過我可以傳之前的範本給你參考。',
-          firm: '這個部分超出我目前的負責範圍，加上我手邊排程已滿，沒辦法接手，建議你再跟主管確認支援人力。',
-          decisive: '不好意思，這次真的沒辦法幫忙處理這項任務。如果有跨組分工需求，請直接由主管排程指派。'
-        },
-        nextSteps: [
-          '回覆時不需要編一堆理由道歉，簡短說明「手邊排程已滿」最有力量。',
-          '若仍選擇小幅協助，務必先講明「只協助到哪裡」，不代為寄信或背書。'
-        ],
-        starterBoundary: '幫忙前先界定範圍與時間上限，超出職責請回歸主管排程'
-      },
-      work_general: {
-        label: '職場溝通與消耗壓力',
-        empathy: '工作上的摩擦很容易把整天的精力抽乾，先提醒自己：上班只是角色分工，不是整個人生的全部。',
-        otherTask: `${who}的溝通風格、焦慮或公司制度的混亂，都不是你一個人能扛起的責任。`,
-        myTask: '聚焦在今天做得到的最關鍵一件事，把口頭溝通轉成清楚文字，下班準時切斷。',
-        reframe: '把事做好就好，不必同時負責讓所有人都滿意。',
-        scripts: {
-          gentle: '這部分我先整理一下目前的進度與想法，稍晚用文字發給你對齊，這樣討論會更有效率。',
-          firm: '針對這個需求，目前可行的範圍與時間如下……請確認後我們再往下一步推進。',
-          decisive: '為避免認知落差，這件事我們先以文字確認明確分工與時程再執行。'
-        },
-        nextSteps: [
-          '先離開座位倒杯水或做 60 秒穩壓呼吸，把情緒與任務分開。',
-          '用條列式寫下今天只需要完成的前兩件事，其他放到明天。'
-        ],
-        starterBoundary: '職場溝通優先用條列文字對齊範圍與時程，不吸收他人情緒'
-      },
-      self_rumination: {
-        label: '事後反芻／已讀腦補與自我懷疑',
-        empathy: '大腦在夜深或壓力大時特別容易一直重播對話、猜測別人是不是討厭自己，你不是太脆弱，是神經系統太累了。',
-        otherTask: '對方為什麼已讀、心裡怎麼想，在對方說出口之前都屬於對方的黑盒子，猜測並不會得到真相。',
-        myTask: '停止幫別人寫劇本，把注意力拉回此刻的呼吸與身體，給大腦一個「今天停機」的指令。',
-        reframe: '「沒有證據的負面猜測」只是疲勞大腦的警報誤鳴，對方很可能只是忙、累或還沒想好怎麼回。',
-        scripts: {
-          gentle: '（對自己說）我已經在當下盡力做到當時最好的判斷了，現在不需要再拿放大鏡審判自己。',
-          firm: '（若需向對方確認）剛才那件事確認一下，你這邊還 OK 嗎？有需要調整再跟我說就好。',
-          decisive: '（對大腦宣告）今天的復盤到此結束，明天白天精神好時再看，現在先去休息。'
-        },
-        nextSteps: [
-          '立刻點上方「60 秒穩壓呼吸」，用身體降溫打斷大腦反芻。',
-          '把手機放遠一點，去「我的記憶 → 力量證據」看一則你曾穩住自己的真實紀錄。'
-        ],
-        starterBoundary: ''
-      },
-      self_burnout: {
-        label: '心理能量耗竭／過度撐著',
-        empathy: '你已經撐了很久、顧及了太多人的感受，現在覺得累或想逃不是軟弱，而是身體在提醒你需要先把自己放回第一位。',
-        otherTask: '世界不會因為你今天少配合一次、少回一則訊息就垮掉。',
-        myTask: '今天允許自己只做 60 分，把所有「非必要回應」全部延到明天。',
-        reframe: '休息不是偷懶的獎賞，而是維持心理健康的基本權利。',
-        scripts: {
-          gentle: '我今天狀態有點累，晚點充完電再好好回覆你喔，謝謝體諒。',
-          firm: '這兩天我需要留一點時間休息整理，非緊急的事我週一再處理。',
-          decisive: '我現在能量不夠先不討論這件事，等我休息夠了再聯絡。'
-        },
-        nextSteps: [
-          '現在先做 60 秒穩壓呼吸，喝一杯溫水，把肩膀放下來。',
-          '挑一件今天原本勉強自己要做的事，直接取消或延後。'
-        ],
-        starterBoundary: ''
-      }
-    };
-
-    return plans[scenarioKey] || plans.self_burnout;
+    return { emotions: found.slice(0, 3), score: Math.min(10, Math.max(4, maxW + (found.length >= 3 ? 1 : 0))) };
   }
 
   function findPersonalAlerts(text, domain, person) {
     const alerts = [];
-    // Check person's saved boundaries
     if (person && person.boundaries && person.boundaries.length) {
-      alerts.push({
-        type: 'person',
-        text: `你對「${person.name}」設過的界線：${person.boundaries.join('；')}`
-      });
+      alerts.push({ type: 'person', text: `你對「${person.name}」設過的界線：${person.boundaries.join('；')}` });
     }
-    // Check user's saved triggers
     for (const t of state.triggers) {
       const keywords = (t.title || '').match(/[\u4e00-\u9fa5A-Za-z0-9]{2,}/g) || [];
       if (keywords.some((k) => text.includes(k))) {
-        alerts.push({
-          type: 'trigger',
-          text: `踩到你的情緒地雷「${t.title}」→ 記得提醒自己：${t.anchor || '先深呼吸，不急著接招'}`
-        });
+        alerts.push({ type: 'trigger', text: `踩到你的情緒地雷「${t.title}」→ 提醒：${t.anchor || '先深呼吸，不急著接招'}` });
         break;
-      }
-    }
-    // Check user's saved patterns
-    if (!alerts.some((a) => a.type === 'trigger') && state.patterns.length) {
-      if (/(內疚|怕.*生氣|不敢|討好|重播|睡不著)/.test(text)) {
-        const pt = state.patterns[0];
-        alerts.push({
-          type: 'pattern',
-          text: `留意你的內耗模式「${pt.title}」→ 中斷開關：${pt.breaker || '先停 10 秒再決定'}`
-        });
       }
     }
     return alerts;
   }
 
-  function runInstantAnalysis(rawText) {
+  function runOfflineFallbackAnalysis(rawText) {
     const text = rawText.trim();
-    if (!text) return null;
-
-    const { person, isNew } = detectPerson(text);
-    const domain = detectDomain(text, person);
-    const { emotions, score } = detectEmotionsAndScore(text);
-    const distortions = detectDistortions(text);
-    const scenarioKey = classifyScenario(text, domain);
-    const plan = buildScenarioPlan(scenarioKey, person ? person.name : '');
+    const { person, isNew } = detectPersonOffline(text);
+    const domain = detectDomainOffline(text, person);
+    const { emotions, score } = detectEmotionsOffline(text);
     const nowISO = new Date().toISOString();
 
-    // Auto-create new person if detected and not yet in memory
     let linkedPerson = person;
-    let personActionMsg = '';
     if (linkedPerson && isNew) {
       linkedPerson.drain = score;
-      if (plan.starterBoundary) linkedPerson.boundaries = [plan.starterBoundary];
       state.people.unshift(linkedPerson);
-      personActionMsg = `已自動建立人物「${linkedPerson.name}」`;
     } else if (linkedPerson) {
-      // Smoothly update drain score slightly toward recent stress
       linkedPerson.drain = Math.round((Number(linkedPerson.drain) * 2 + score) / 3);
-      personActionMsg = `已關聯至人物「${linkedPerson.name}」`;
     }
 
-    const alerts = findPersonalAlerts(text, domain, linkedPerson);
+    const who = linkedPerson ? linkedPerson.name : '對方';
+    const isFam = domain === 'family';
+    const isWork = domain === 'work';
 
     const record = {
       id: uid(),
       date: nowISO,
       domain,
-      scenarioKey,
-      scenarioLabel: plan.label,
+      aiGenerated: false,
+      scenarioLabel: isFam ? `與${who}的家庭壓力事件` : isWork ? `與${who}的職場壓力事件` : '情緒內耗整理',
       personId: linkedPerson ? linkedPerson.id : '',
       personName: linkedPerson ? linkedPerson.name : '',
       emotions,
       moodBefore: score,
       moodAfter: Math.max(2, score - 2),
       fact: text,
-      empathy: plan.empathy,
-      otherTask: plan.otherTask,
-      myTask: plan.myTask,
-      distortions,
-      reframe: plan.reframe,
-      scripts: { ...plan.scripts },
-      nextSteps: [...plan.nextSteps],
-      alerts,
-      syncSummary: `${domainLabel(domain)}・${plan.label}${personActionMsg ? '・' + personActionMsg : ''}`
+      empathy: `先停下來深呼吸。面對「${text.slice(0, 26)}${text.length > 26 ? '…' : ''}」這件事，會覺得${emotions.join('、')}完全合理。\n\n（目前為離線模式，僅提供基礎結構整理；接入上方免費 Gemini AI 後，心理師會針對你寫的每個細節逐字深度回應並陪你一來一往討論。）`,
+      otherTask: `${who}的情緒反應、期待方式或溝通態度，屬於對方自己要負責的課題。`,
+      myTask: '先穩定自己的身體狀態，決定這次要投入多少能量回應，不勉強委屈自己。',
+      distortions: ['留意是否把對方的情緒當成自己的責任'],
+      reframe: '你不需要在情緒最高點做出讓事後後悔的決定，慢半拍回應完全沒關係。',
+      scripts: isFam
+        ? {
+            gentle: '我知道你有你的想法跟擔心，這件事讓我先消化一下，之後再跟你聊好嗎？',
+            firm: '我聽到你的意見了，但這件事影響的是我自己的生活，我希望照我的步調決定。',
+            decisive: '這個話題讓我現在壓力很大，今天就先聊到這裡，改天彼此平靜一點再談。'
+          }
+        : {
+            gentle: '收到，這件事我先盤點一下手邊的進度與優先順序，稍晚用文字跟你對齊。',
+            firm: '針對這個需求，依我目前排程需要明確取捨，請協助確認原訂任務是否順延。',
+            decisive: '為避免分工模糊或超載，建議我們先以書面確認明確權責與合理時程再推進。'
+          },
+      nextSteps: [
+        '先點「60 秒穩壓呼吸」讓緊繃感降下來，避免在情緒高點直接傳訊息。',
+        '若想獲得針對這件事細節的真實心理師深度回覆，點上方「接入免費 Gemini AI」或下方「複製給 AI 深入聊」。'
+      ],
+      followUpQuestion: '',
+      alerts: findPersonalAlerts(text, domain, linkedPerson),
+      chat: []
     };
 
     state.conflicts.unshift(record);
-
-    // Log mood point automatically to trend chart
     state.moods.push({
       id: uid(),
       date: nowISO,
@@ -950,13 +969,12 @@
       note: `${record.personName ? record.personName + '：' : ''}${text.slice(0, 22)}${text.length > 22 ? '…' : ''}`,
       source: 'conflict'
     });
-
     saveState();
     return record;
   }
 
   // --------------------------------------------------------------------------
-  // Theme Engine
+  // Theme Engine & Chrome
   // --------------------------------------------------------------------------
   const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -964,9 +982,7 @@
     const resolved = mode === 'auto' ? (darkMedia.matches ? 'dark' : 'light') : mode;
     document.documentElement.setAttribute('data-theme', resolved);
     const metaTheme = document.getElementById('meta-theme-color');
-    if (metaTheme) {
-      metaTheme.setAttribute('content', resolved === 'dark' ? '#121816' : '#F5F3EE');
-    }
+    if (metaTheme) metaTheme.setAttribute('content', resolved === 'dark' ? '#121816' : '#F5F3EE');
   }
 
   darkMedia.addEventListener('change', () => {
@@ -979,19 +995,17 @@
     applyTheme(mode);
   }
 
-  // --------------------------------------------------------------------------
-  // Chrome & Navigation
-  // --------------------------------------------------------------------------
   function updateChromeStatus() {
     const demoBanner = document.getElementById('demo-banner');
     const sub = document.getElementById('header-status-sub');
     if (state.meta.isDemoMode) {
       demoBanner.classList.remove('hidden');
-      sub.textContent = '範例體驗模式・本機私密儲存';
     } else {
       demoBanner.classList.add('hidden');
-      sub.textContent = `${state.profile.nickname || '我'}的真實檔案・離線可用`;
     }
+    sub.textContent = isAIConnected()
+      ? `心理師 AI 已連線・${aiConfig.model}`
+      : '本機私密儲存・可接入免費心理師 AI';
   }
 
   function switchTab(tab) {
@@ -1014,69 +1028,92 @@
   }
 
   // --------------------------------------------------------------------------
-  // TAB 1: DIRECT INPUT & INSTANT ANALYSIS
+  // TAB 1: DIRECT INPUT & PSYCHOTHERAPIST ANALYSIS
   // --------------------------------------------------------------------------
   const QUICK_EXAMPLES = [
-    { label: '家庭：媽媽又嘆氣拿我跟親戚比較', text: '剛才媽媽打電話來又嘆氣說我怎麼不換穩定一點的工作，還拿表姊升職跟我比，說都是為我好，我聽完好內疚又好煩。' },
-    { label: '職場：主管臨下班丟急件不敢拒絕', text: '主管下午五點半突然丟一個急件說明天早會要看，我原本的專案根本做不完，又不敢說不，怕被覺得不配合。' },
-    { label: '職場：同事常叫我順手幫忙推工作', text: '同事小陳又私訊叫我順手幫他整理報表，我自己的事也很忙但不好意思拒絕，每次幫完出錯又變成我的責任。' },
-    { label: '自我：訊息被已讀一直在腦補反芻', text: '剛剛訊息傳出去被已讀兩個小時，我一直腦補是不是自己講錯話惹對方不高興，腦中一直重播對話睡不著。' }
+    { label: '家庭：媽媽嘆氣比較讓我好內疚', text: '剛才媽媽打電話來又嘆氣說我怎麼不換穩定一點的工作，還拿表姊升職跟我比，說都是為我好，我聽完好內疚又好煩。' },
+    { label: '職場：主管臨下班丟急件不敢說不', text: '主管下午五點半突然丟一個急件說明天早會要看，我原本的專案根本做不完，又不敢拒絕怕被覺得不配合。' },
+    { label: '職場：同事常叫我順手幫忙推工作', text: '同事小陳又私訊叫我順手幫他整理報表，我自己的事也很忙但不好意思拒絕，每次幫完出錯又變成我的責任。' }
   ];
 
   function renderAnalyzeView() {
     const root = document.getElementById('analyze-container');
-    const activeResult = ui.activeResultId
-      ? state.conflicts.find((c) => c.id === ui.activeResultId)
-      : null;
-
-    const historyList = state.conflicts.filter(
-      (c) => ui.historyFilter === 'all' || c.domain === ui.historyFilter
-    );
+    const activeResult = ui.activeResultId ? state.conflicts.find((c) => c.id === ui.activeResultId) : null;
+    const historyList = state.conflicts.filter((c) => ui.historyFilter === 'all' || c.domain === ui.historyFilter);
+    const connected = isAIConnected();
 
     root.innerHTML = `
       <div class="stack">
         <!-- SINGLE DIRECT INPUT WINDOW -->
         <div class="composer-card">
+          <div class="ai-status-bar">
+            <div class="row" style="min-width:0;">
+              <span class="ai-status-dot ${connected ? 'online' : 'offline'}"></span>
+              <span style="font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                ${connected ? `真實心理師 AI 已連線（${esc(aiConfig.model)}）` : '尚未連線 AI（目前僅離線範本）'}
+              </span>
+            </div>
+            <button type="button" class="btn ${connected ? 'btn-ghost' : 'btn-tonal'} btn-sm" id="btn-open-ai-setup">
+              ${connected ? '更換設定' : '接入免費 AI'}
+            </button>
+          </div>
+
           <div>
             <h2 class="composer-title">現在發生什麼事了？</h2>
-            <p class="composer-sub">直接像傳訊息一樣打出來，不用自己分類——心錨會幫你分析、記住人物，並直接給你回覆方案。</p>
+            <p class="composer-sub">${
+              connected
+                ? '直接把事情經過跟你的感覺打出來——心理師會細讀你的細節、結合你的記憶，親自思考回覆並陪你聊。'
+                : '直接輸入你遇到的家庭或職場事件；建議先點上方「接入免費 AI」，即可獲得像真人心理師一樣的逐字深度回覆。'
+            }</p>
           </div>
 
           <textarea
             id="main-composer-input"
             class="composer-textarea"
-            placeholder="直接寫下剛發生的事或心情，例如：媽媽又嘆氣拿我跟親戚比，讓我好內疚／主管快下班突然丟急件給我…"
+            placeholder="直接寫下剛發生的事或心情，越貼近你真實的感受越好…"
+            ${ui.isAnalyzing ? 'disabled' : ''}
           >${esc(ui.composerText)}</textarea>
 
           <div class="row" style="gap:8px;">
-            <button type="button" class="btn btn-primary" style="flex:1;" id="btn-run-analyze">
-              幫我分類與分析 →
+            <button type="button" class="btn btn-primary" style="flex:1;" id="btn-run-analyze" ${ui.isAnalyzing ? 'disabled' : ''}>
+              ${ui.isAnalyzing ? '心理師正在思考中…' : connected ? '請心理師分析並回覆 →' : '先分類與分析 →'}
             </button>
-            <button type="button" class="btn btn-tonal" id="btn-composer-breathe" title="先做 60 秒穩壓呼吸">
-              先呼吸 60s
-            </button>
+            <button type="button" class="btn btn-tonal" id="btn-composer-breathe">先呼吸 60s</button>
           </div>
 
           <div class="stack-xs">
-            <span class="field-hint">想先試試看？點一個常見情境直接體驗：</span>
+            <span class="field-hint">或點一個情境試試：</span>
             <div class="example-prompts">
               ${QUICK_EXAMPLES.map(
-                (ex, idx) => `<button type="button" class="example-pill" data-example-idx="${idx}">${esc(ex.label)}</button>`
+                (ex, idx) => `<button type="button" class="example-pill" data-example-idx="${idx}" ${ui.isAnalyzing ? 'disabled' : ''}>${esc(ex.label)}</button>`
               ).join('')}
             </div>
           </div>
         </div>
 
-        <!-- INSTANT ANALYSIS & ACTION PLAN CARD -->
-        ${activeResult ? renderAnalysisResultCardHTML(activeResult) : ''}
+        <!-- THINKING INDICATOR -->
+        ${
+          ui.isAnalyzing
+            ? `
+          <div class="thinking-card">
+            <div class="thinking-pulse"></div>
+            <div class="stack-xs">
+              <strong style="font-size:15px;">心理師正在細讀你的經歷…</strong>
+              <span class="field-hint">正在結合你的性格、情緒地雷與人物記憶思考最適合這件事的回應，約需 3～8 秒</span>
+            </div>
+          </div>
+        `
+            : ''
+        }
+
+        <!-- ACTIVE ANALYSIS & THERAPIST DIALOGUE -->
+        ${!ui.isAnalyzing && activeResult ? renderAnalysisResultCardHTML(activeResult) : ''}
 
         <!-- RECENT HISTORY -->
         <div class="card stack-sm">
-          <div class="row-between">
-            <div>
-              <h3 class="section-title">過往分析紀錄 (${state.conflicts.length})</h3>
-              <p class="section-subtitle">點任一筆即可重新查看當時的方案與話術</p>
-            </div>
+          <div>
+            <h3 class="section-title">過往事件與會談紀錄 (${state.conflicts.length})</h3>
+            <p class="section-subtitle">點任一筆即可回看當時的回覆與繼續聊聊</p>
           </div>
 
           <div class="chip-row">
@@ -1103,56 +1140,75 @@
                           <div class="row-wrap" style="gap:5px;">
                             <span class="badge ${domainBadgeClass(c.domain)}">${domainLabel(c.domain)}</span>
                             ${c.personName ? `<span class="badge badge-neutral">${esc(c.personName)}</span>` : ''}
+                            ${c.aiGenerated ? `<span class="badge badge-calm">心理師 AI</span>` : ''}
                             <span class="badge ${moodTone(c.moodBefore).cls} tabular">壓力 ${c.moodBefore}/10</span>
                           </div>
                           <span class="field-hint tabular">${formatShortDate(c.date)}</span>
                         </div>
                         <div style="font-size:13.5px;color:var(--text);font-weight:600;line-height:1.45;">${esc(
-                          c.fact.length > 52 ? c.fact.slice(0, 52) + '…' : c.fact
+                          c.scenarioLabel || c.fact.slice(0, 40)
                         )}</div>
-                        ${c.scenarioLabel ? `<div class="field-hint" style="margin-top:2px;">分類：${esc(c.scenarioLabel)}</div>` : ''}
+                        <div class="field-hint" style="margin-top:2px;">${esc(c.fact.length > 48 ? c.fact.slice(0, 48) + '…' : c.fact)}</div>
                       </button>
                     `;
                   })
                   .join('')}
               </div>`
-              : `<div class="card-subtle"><div class="memory-item-body">目前還沒有紀錄。直接在上方輸入框說說最近困擾你的事吧！</div></div>`
+              : `<div class="card-subtle"><div class="memory-item-body">目前還沒有紀錄。直接在上方視窗說說最近發生什麼事吧！</div></div>`
           }
         </div>
       </div>
     `;
 
     // Bind Composer
+    root.querySelector('#btn-open-ai-setup').addEventListener('click', openAISettingsSheet);
+    root.querySelector('#btn-composer-breathe').addEventListener('click', openBreatherSheet);
+
     const inputEl = root.querySelector('#main-composer-input');
-    inputEl.addEventListener('input', (e) => {
-      ui.composerText = e.target.value;
-    });
+    inputEl.addEventListener('input', (e) => (ui.composerText = e.target.value));
     inputEl.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !ui.isAnalyzing) {
         e.preventDefault();
         triggerAnalyze();
       }
     });
 
-    function triggerAnalyze() {
+    async function triggerAnalyze() {
       const txt = inputEl.value.trim();
       if (!txt) {
         inputEl.focus();
-        return showToast('先簡單打一句你現在遇到的事情喔');
+        return showToast('先簡單寫下你現在遇到的事情喔');
       }
-      const result = runInstantAnalysis(txt);
-      if (!result) return;
-      ui.composerText = '';
-      ui.activeResultId = result.id;
-      renderAnalyzeView();
-      const card = document.getElementById('active-analysis-card');
-      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      showToast(`已分類為「${domainLabel(result.domain)}」並整理好方案`);
+
+      if (isAIConnected()) {
+        ui.isAnalyzing = true;
+        ui.composerText = txt;
+        renderAnalyzeView();
+        try {
+          const result = await runAIAnalysis(txt);
+          ui.composerText = '';
+          ui.activeResultId = result.id;
+          ui.isAnalyzing = false;
+          renderAnalyzeView();
+          const card = document.getElementById('active-analysis-card');
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          showToast('心理師已針對這件事完成深度回覆');
+        } catch (err) {
+          ui.isAnalyzing = false;
+          renderAnalyzeView();
+          showToast(err.message || 'AI 連線失敗，請檢查 API Key 或網路');
+        }
+      } else {
+        const result = runOfflineFallbackAnalysis(txt);
+        ui.composerText = '';
+        ui.activeResultId = result.id;
+        renderAnalyzeView();
+        const card = document.getElementById('active-analysis-card');
+        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
 
     root.querySelector('#btn-run-analyze').addEventListener('click', triggerAnalyze);
-    root.querySelector('#btn-composer-breathe').addEventListener('click', openBreatherSheet);
-
     root.querySelectorAll('[data-example-idx]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ex = QUICK_EXAMPLES[Number(btn.dataset.exampleIdx)];
@@ -1163,25 +1219,22 @@
       });
     });
 
-    // Bind History
-    root.querySelectorAll('[data-h-filter]').forEach((b) => {
+    root.querySelectorAll('[data-h-filter]').forEach((b) =>
       b.addEventListener('click', () => {
         ui.historyFilter = b.dataset.hFilter;
         renderAnalyzeView();
-      });
-    });
-
-    root.querySelectorAll('[data-open-result]').forEach((b) => {
+      })
+    );
+    root.querySelectorAll('[data-open-result]').forEach((b) =>
       b.addEventListener('click', () => {
         ui.activeResultId = b.dataset.openResult;
         renderAnalyzeView();
         const card = document.getElementById('active-analysis-card');
         if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    });
+      })
+    );
 
-    // Bind Active Result Card Interactions
-    if (activeResult) {
+    if (!ui.isAnalyzing && activeResult) {
       bindResultCardEvents(root, activeResult);
     }
   }
@@ -1191,83 +1244,121 @@
     const toneAfter = moodTone(r.moodAfter);
     const alerts = r.alerts || [];
     const emotions = r.emotions || [];
+    const ms = r.memorySuggest || {};
+    const hasSuggest = (ms.newBoundary && !ms.savedBoundary) || (ms.newTrigger && !ms.savedTrigger);
+    const chat = r.chat || [];
 
     return `
       <article class="analysis-card" id="active-analysis-card">
-        <!-- Auto-classification header -->
+        ${
+          !r.aiGenerated
+            ? `
+          <div class="offline-notice">
+            <div style="flex:1;min-width:200px;">
+              <strong>目前為離線基礎範本</strong>：尚未接入 AI，因此回覆為固定參考格式。接入免費 Gemini API 後，每次輸入都會由心理師針對細節深度思考與連續對話。
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="res-setup-ai">立即接入免費 AI</button>
+          </div>
+        `
+            : ''
+        }
+
         <div class="row-between" style="align-items:flex-start;">
           <div class="row-wrap" style="gap:6px;">
-            <span class="badge ${domainBadgeClass(r.domain)}">自動分類：${domainLabel(r.domain)}</span>
+            ${r.aiGenerated ? `<span class="badge badge-calm">心理師 AI 深度回覆</span>` : `<span class="badge badge-warn">離線快速參考</span>`}
+            <span class="badge ${domainBadgeClass(r.domain)}">${domainLabel(r.domain)}</span>
             ${r.personName ? `<span class="badge badge-neutral">對象：${esc(r.personName)}</span>` : ''}
-            <span class="badge ${toneBefore.cls} tabular">預估壓力 ${r.moodBefore}/10</span>
+            <span class="badge ${toneBefore.cls} tabular">壓力 ${r.moodBefore}/10</span>
             ${emotions.map((em) => `<span class="badge badge-neutral">${esc(em)}</span>`).join('')}
           </div>
-          <button type="button" class="btn btn-ghost btn-sm" id="res-edit-class">微調分類</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="res-edit-class">微調</button>
         </div>
 
         <div class="stack-xs">
-          <div style="font-size:16px;font-weight:700;color:var(--text);">${esc(r.scenarioLabel || `${domainLabel(r.domain)}情境分析`)}</div>
+          <div style="font-size:16.5px;font-weight:700;color:var(--text);">${esc(r.scenarioLabel || '事件整理')}</div>
           <div class="card-subtle" style="font-size:13px;color:var(--text-secondary);">「${esc(r.fact)}」</div>
         </div>
 
-        <!-- 1. Empathy & Grounding -->
-        <div class="empathy-box">
-          ${esc(r.empathy || '先深呼吸，你不需要在情緒最高點做出任何決定。')}
-          ${
-            r.moodBefore >= 7
-              ? `<div style="margin-top:9px;"><button type="button" class="btn btn-primary btn-sm" id="res-btn-breathe">壓力偏高，先做 60 秒穩壓呼吸</button></div>`
-              : ''
-          }
+        <!-- 1. Psychotherapist Deep Response -->
+        <div class="therapist-letter">
+          <div class="therapist-letter-head">
+            <span>心理師想對你說</span>
+            ${r.moodBefore >= 7 ? `<button type="button" class="btn btn-primary btn-sm" id="res-btn-breathe">先做 60 秒穩壓呼吸</button>` : ''}
+          </div>
+          <div>${esc(r.empathy)}</div>
         </div>
 
-        <!-- Personal Memory & Boundary Alerts -->
+        <!-- Personal Memory Alerts -->
         ${
           alerts.length
             ? `<div class="alert-strip stack-xs">
-                <div style="font-size:12px;font-weight:700;">⚓ 來自你記憶庫的提醒</div>
+                <div style="font-size:12px;font-weight:700;">⚓ 記憶庫對照提醒</div>
                 ${alerts.map((a) => `<div>• ${esc(a.text)}</div>`).join('')}
               </div>`
             : ''
         }
 
+        <!-- AI Discovered New Memory Insight -->
+        ${
+          hasSuggest
+            ? `
+          <div class="memory-suggest-box">
+            <strong style="color:var(--primary-text);font-size:12.5px;">✨ 心理師從這次事件幫你抓到的新記憶，要存下來嗎？</strong>
+            ${
+              ms.newBoundary && !ms.savedBoundary && r.personId
+                ? `<div class="row-between"><span>給「${esc(r.personName)}」的新界線：${esc(ms.newBoundary)}</span><button type="button" class="btn btn-tonal btn-sm" id="btn-accept-boundary">+ 存入</button></div>`
+                : ''
+            }
+            ${
+              ms.newTrigger && !ms.savedTrigger
+                ? `<div class="row-between"><span>新發現的情緒地雷：${esc(ms.newTrigger)}</span><button type="button" class="btn btn-tonal btn-sm" id="btn-accept-trigger">+ 存入</button></div>`
+                : ''
+            }
+          </div>
+        `
+            : ''
+        }
+
         <!-- 2. Separation of Tasks -->
         <div class="stack-xs">
-          <div class="field-label">幫你切開責任（課題分離）</div>
+          <div class="field-label">這件事的課題分離</div>
           <div class="task-split-grid">
             <div class="task-box task-box-other">
-              <div class="task-box-title">放回給對方（不是你的責任）</div>
+              <div class="task-box-title">對方的責任（不用你背）</div>
               <div>${esc(r.otherTask || '')}</div>
             </div>
             <div class="task-box task-box-mine">
-              <div class="task-box-title">你真正能掌控的（你的課題）</div>
+              <div class="task-box-title">你真正能照顧自己的部分</div>
               <div>${esc(r.myTask || '')}</div>
             </div>
           </div>
         </div>
 
-        <!-- 3. Cognitive Reframing -->
-        <div class="kv-block stack-xs">
-          <div class="kv-label">換個角度看（破解內耗）</div>
-          ${
-            r.distortions && r.distortions.length
-              ? `<div class="row-wrap" style="gap:5px;">${r.distortions
-                  .map((d) => `<span class="badge badge-warn">留意：${esc(d)}</span>`)
-                  .join('')}</div>`
-              : ''
-          }
-          <div style="color:var(--text);font-size:13.5px;line-height:1.6;">${esc(r.reframe || '')}</div>
-        </div>
+        <!-- 3. Reframe -->
+        ${
+          r.reframe
+            ? `<div class="kv-block stack-xs">
+                <div class="kv-label">換個角度看</div>
+                ${
+                  r.distortions?.length
+                    ? `<div class="row-wrap" style="gap:5px;">${r.distortions.map((d) => `<span class="badge badge-warn">${esc(d)}</span>`).join('')}</div>`
+                    : ''
+                }
+                <div style="color:var(--text);font-size:13.5px;line-height:1.6;">${esc(r.reframe)}</div>
+              </div>`
+            : ''
+        }
 
-        <!-- 4. 3-Tier Ready-to-Send Scripts -->
+        <!-- 4. Tailored 3-Tier Scripts -->
         <div class="stack-xs">
           <div class="field-label">
-            <span>直接可用的 3 種回覆方案</span>
-            <span class="field-hint">挑最適合的力道一鍵複製</span>
+            <span>為這件事準備的 3 種回覆方案</span>
+            <span class="field-hint">點一下直接複製</span>
           </div>
           ${[
-            ['gentle', '🌿 溫和緩衝版', '不硬碰硬・爭取空間'],
-            ['firm', '⚓ 堅定清晰版', '陳述原則・不過度解釋'],
-            ['decisive', '🛡️ 果斷止損版', '結束循環・保護能量']
+            ['gentle', '🌿 溫和緩衝版', '不硬碰硬・保留空間'],
+            ['firm', '⚓ 堅定清晰版', '守住原則・不過度解釋'],
+            ['decisive', '🛡️ 果斷止損版', '停止內耗・設下停損']
           ]
             .filter(([k]) => r.scripts && r.scripts[k])
             .map(
@@ -1284,22 +1375,44 @@
             .join('')}
         </div>
 
-        <!-- 5. Immediate Next Steps -->
+        <!-- 5. Next Steps -->
         ${
-          r.nextSteps && r.nextSteps.length
+          r.nextSteps?.length
             ? `<div class="kv-block stack-xs">
-                <div class="kv-label">現在就能做的下一步</div>
-                <ol class="action-steps">
-                  ${r.nextSteps.map((st) => `<li>${esc(st)}</li>`).join('')}
-                </ol>
+                <div class="kv-label">當下可以先做的事</div>
+                <ol class="action-steps">${r.nextSteps.map((st) => `<li>${esc(st)}</li>`).join('')}</ol>
               </div>`
             : ''
         }
 
-        <!-- 6. Quick Mood Cool-Down Check -->
+        <!-- 6. Multi-turn Follow-up Conversation with Psychotherapist -->
+        <div class="followup-box">
+          <div class="field-label">
+            <span>繼續跟心理師聊聊這件事</span>
+            <span class="field-hint">${isAIConnected() ? '一對一延續對話' : '需先接入 AI'}</span>
+          </div>
+          <div class="chat-thread">
+            ${r.followUpQuestion ? `<div class="chat-bubble chat-bubble-ai">${esc(r.followUpQuestion)}</div>` : ''}
+            ${chat
+              .map(
+                (m) =>
+                  `<div class="chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'}">${esc(m.content)}</div>`
+              )
+              .join('')}
+            ${ui.isChatReplying ? `<div class="chat-bubble chat-bubble-ai" style="opacity:0.75;">心理師正在回覆中…</div>` : ''}
+          </div>
+          <div class="chat-input-row">
+            <textarea id="res-chat-input" placeholder="${
+              isAIConnected() ? '例如：可是如果我這樣講，他一定會冷戰一整週怎麼辦…' : '接入免費 Gemini AI 後即可在這裡繼續追問對話…'
+            }" ${ui.isChatReplying ? 'disabled' : ''}></textarea>
+            <button type="button" class="btn btn-primary btn-sm" id="res-chat-send" ${ui.isChatReplying ? 'disabled' : ''}>送出</button>
+          </div>
+        </div>
+
+        <!-- 7. Mood Cool Down Slider -->
         <div class="kv-block stack-xs">
           <div class="row-between">
-            <span class="kv-label" style="margin:0;">看完方案後，現在情緒降到幾分？</span>
+            <span class="kv-label" style="margin:0;">聊完後，現在心裡壓力降到幾分？</span>
             <span class="badge ${toneAfter.cls} tabular" id="res-after-badge">${r.moodAfter}/10・${toneAfter.label}</span>
           </div>
           <div class="row">
@@ -1308,29 +1421,94 @@
           </div>
         </div>
 
-        <!-- Memory sync bar & Actions -->
         <div class="memory-sync-bar">
-          <span>✓ 已自動存入歷史、情緒趨勢圖${r.personName ? `與「${esc(r.personName)}」檔案` : ''}</span>
-          ${r.personId ? `<button type="button" class="btn btn-ghost btn-sm" id="res-open-person">查看${esc(r.personName)}檔案 →</button>` : ''}
+          <span>✓ 已自動存入事件歷史、情緒趨勢圖${r.personName ? `與「${esc(r.personName)}」檔案` : ''}</span>
+          ${r.personId ? `<button type="button" class="btn btn-ghost btn-sm" id="res-open-person">查看${esc(r.personName)} →</button>` : ''}
         </div>
 
         <div class="row-wrap">
-          <button type="button" class="btn btn-primary btn-sm" id="res-copy-for-ai">帶這件事＋記憶複製給 AI 深入聊</button>
+          <button type="button" class="btn btn-outline btn-sm" id="res-copy-for-ai">複製這件事＋記憶給外部 AI</button>
           <button type="button" class="btn btn-outline btn-sm" id="res-save-evidence">★ 存進力量證據</button>
-          <button type="button" class="btn btn-ghost btn-sm" id="res-delete">刪除此筆</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="res-delete">刪除</button>
         </div>
       </article>
     `;
   }
 
   function bindResultCardEvents(root, r) {
+    const setupBtn = root.querySelector('#res-setup-ai');
+    if (setupBtn) setupBtn.addEventListener('click', openAISettingsSheet);
+
     const brBtn = root.querySelector('#res-btn-breathe');
     if (brBtn) brBtn.addEventListener('click', openBreatherSheet);
 
-    root.querySelectorAll('[data-res-copy]').forEach((b) => {
-      b.addEventListener('click', () => {
-        copyText(r.scripts[b.dataset.resCopy], '已複製回覆話術，可直接貼上微調！');
+    root.querySelectorAll('[data-res-copy]').forEach((b) =>
+      b.addEventListener('click', () => copyText(r.scripts[b.dataset.resCopy], '已複製回覆話術！'))
+    );
+
+    const accB = root.querySelector('#btn-accept-boundary');
+    if (accB) {
+      accB.addEventListener('click', () => {
+        const p = state.people.find((x) => x.id === r.personId);
+        if (p && r.memorySuggest?.newBoundary) {
+          p.boundaries = p.boundaries || [];
+          if (!p.boundaries.includes(r.memorySuggest.newBoundary)) p.boundaries.push(r.memorySuggest.newBoundary);
+          r.memorySuggest.savedBoundary = true;
+          saveState();
+          renderAnalyzeView();
+          showToast(`已將新界線記進「${p.name}」的檔案！`);
+        }
       });
+    }
+
+    const accT = root.querySelector('#btn-accept-trigger');
+    if (accT) {
+      accT.addEventListener('click', () => {
+        if (r.memorySuggest?.newTrigger) {
+          state.triggers.unshift({
+            id: uid(),
+            domain: r.domain,
+            title: r.memorySuggest.newTrigger,
+            reaction: (r.emotions || []).join('、'),
+            anchor: r.reframe || ''
+          });
+          r.memorySuggest.savedTrigger = true;
+          saveState();
+          renderAnalyzeView();
+          showToast('已存入你的情緒地雷清單！');
+        }
+      });
+    }
+
+    // Multi-turn follow-up chat
+    const chatInput = root.querySelector('#res-chat-input');
+    const chatSend = root.querySelector('#res-chat-send');
+    async function handleChatSend() {
+      const msg = chatInput.value.trim();
+      if (!msg) return;
+      if (!isAIConnected()) {
+        openAISettingsSheet();
+        return showToast('請先填入免費 Gemini API Key 即可直接對話');
+      }
+      ui.isChatReplying = true;
+      renderAnalyzeView();
+      try {
+        await sendFollowUpToAI(r, msg);
+      } catch (err) {
+        showToast(err.message || '回覆失敗，請稍後再試');
+      } finally {
+        ui.isChatReplying = false;
+        renderAnalyzeView();
+        const inp = document.querySelector('#res-chat-input');
+        if (inp) inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+    chatSend.addEventListener('click', handleChatSend);
+    chatInput.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !ui.isChatReplying) {
+        e.preventDefault();
+        handleChatSend();
+      }
     });
 
     const slider = root.querySelector('#res-after-slider');
@@ -1349,19 +1527,16 @@
         date: new Date().toISOString(),
         domain: r.domain,
         score: r.moodAfter,
-        tag: '分析後回穩',
-        note: `看完方案後情緒 ${r.moodBefore} → ${r.moodAfter}`,
+        tag: '會談後回穩',
+        note: `梳理後壓力 ${r.moodBefore} → ${r.moodAfter}`,
         source: 'conflict'
       });
       saveState();
-      showToast(`已記錄降溫至 ${r.moodAfter}/10，同步更新趨勢圖！`);
+      showToast(`已記錄降溫至 ${r.moodAfter}/10！`);
     });
 
     root.querySelector('#res-copy-for-ai').addEventListener('click', () => {
-      const brief = generateAIBriefing({
-        currentIncident: r
-      });
-      copyText(brief, '已複製「這件事＋你的長期記憶簡報」，可直接貼給 AI 深入聊！');
+      copyText(generateAIBriefing({ currentIncident: r }), '已複製「這件事＋長期記憶」給外部 AI！');
     });
 
     root.querySelector('#res-save-evidence').addEventListener('click', () => {
@@ -1370,11 +1545,11 @@
         date: new Date().toISOString(),
         domain: r.domain,
         title: `穩住自己面對：${r.scenarioLabel || r.fact.slice(0, 20)}`,
-        detail: `原本壓力 ${r.moodBefore}/10，透過課題分離提醒自己：「${r.reframe}」`,
+        detail: `原本壓力 ${r.moodBefore}/10，記得自己看到的觀點：「${r.reframe}」`,
         pinned: true
       });
       saveState();
-      showToast('已存入「我的記憶 → 力量證據庫」！');
+      showToast('已存入力量證據庫！');
     });
 
     root.querySelector('#res-edit-class').addEventListener('click', () => openReclassifySheet(r));
@@ -1383,7 +1558,7 @@
     if (openP) openP.addEventListener('click', () => openPersonDetailSheet(r.personId));
 
     root.querySelector('#res-delete').addEventListener('click', () => {
-      if (!confirm('確定刪除這筆分析紀錄嗎？')) return;
+      if (!confirm('確定刪除這筆紀錄嗎？')) return;
       state.conflicts = state.conflicts.filter((x) => x.id !== r.id);
       ui.activeResultId = null;
       saveState();
@@ -1392,9 +1567,150 @@
     });
   }
 
+  // --------------------------------------------------------------------------
+  // AI Settings Sheet (Gemini Free Tier / OpenAI-Compatible)
+  // --------------------------------------------------------------------------
+  function openAISettingsSheet() {
+    openSheet(
+      '連線真實心理師 AI',
+      `
+      <form id="ai-cfg-form" class="stack-sm">
+        <div class="kv-block" style="line-height:1.6;">
+          <strong>為什麼需要這個步驟？</strong><br>
+          心錨是純本機靜態 App（沒有中繼伺服器偷看你的隱私），填入你自己的免費 Google Gemini API Key 後，手機會直接連線 AI，每次輸入事件都能由「心理師視角」針對你的細節深度思考，並支援連續對話。<br>
+          <span class="field-hint">🔒 API Key 只儲存在這支手機的 localStorage，不會上傳到 GitHub，也不會出現在匯出的備份檔裡。</span>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="ai-provider">AI 服務來源</label>
+          <select id="ai-provider" class="select">
+            <option value="gemini" ${aiConfig.provider === 'gemini' ? 'selected' : ''}>Google Gemini（推薦・個人免費額度）</option>
+            <option value="openai" ${aiConfig.provider === 'openai' ? 'selected' : ''}>OpenAI 相容 API（ChatGPT / OpenRouter / 自訂）</option>
+          </select>
+        </div>
+
+        <div id="gemini-guide" class="card-subtle stack-xs ${aiConfig.provider === 'gemini' ? '' : 'hidden'}">
+          <div style="font-size:12.5px;font-weight:700;">30 秒免費取得 Gemini API Key：</div>
+          <div style="font-size:12.5px;color:var(--text-secondary);line-height:1.55;">
+            1. 打開 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:700;">Google AI Studio (aistudio.google.com/apikey)</a><br>
+            2. 用 Google 帳號登入，點「Create API key」<br>
+            3. 複製貼到下方欄位按「測試並儲存連線」即可！
+          </div>
+        </div>
+
+        <div id="openai-baseurl-wrap" class="field ${aiConfig.provider === 'openai' ? '' : 'hidden'}">
+          <label class="field-label" for="ai-baseurl">API Base URL</label>
+          <input id="ai-baseurl" class="input" value="${esc(aiConfig.baseUrl)}" placeholder="https://api.openai.com/v1">
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="ai-model">模型名稱</label>
+          <input id="ai-model" class="input" value="${esc(aiConfig.model)}" placeholder="gemini-2.5-flash">
+          <div class="template-pills" id="model-presets">
+            <button type="button" class="template-pill" data-pick-model="gemini-2.5-flash">gemini-2.5-flash（推薦）</button>
+            <button type="button" class="template-pill" data-pick-model="gemini-2.5-pro">gemini-2.5-pro（更深入）</button>
+            <button type="button" class="template-pill" data-pick-model="gpt-4o-mini">gpt-4o-mini</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label" for="ai-key">API Key *</label>
+          <input type="password" id="ai-key" class="input" value="${esc(aiConfig.apiKey)}" placeholder="貼上你的 API Key（AIza... 或 sk-...）" autocomplete="off">
+        </div>
+
+        <div id="ai-test-status" class="field-hint"></div>
+
+        <div class="row">
+          <button type="submit" class="btn btn-primary" style="flex:1;" id="btn-test-save-ai">測試並儲存連線</button>
+          ${isAIConnected() ? `<button type="button" class="btn btn-danger-tonal" id="btn-clear-ai-key">清除 Key</button>` : ''}
+        </div>
+      </form>
+    `
+    );
+
+    const form = document.getElementById('ai-cfg-form');
+    const provSel = form.querySelector('#ai-provider');
+    const modelIn = form.querySelector('#ai-model');
+    const baseWrap = form.querySelector('#openai-baseurl-wrap');
+    const gemGuide = form.querySelector('#gemini-guide');
+    const statusEl = form.querySelector('#ai-test-status');
+    const submitBtn = form.querySelector('#btn-test-save-ai');
+
+    provSel.addEventListener('change', () => {
+      const isGem = provSel.value === 'gemini';
+      gemGuide.classList.toggle('hidden', !isGem);
+      baseWrap.classList.toggle('hidden', isGem);
+      if (isGem && !modelIn.value.startsWith('gemini')) modelIn.value = 'gemini-2.5-flash';
+      if (!isGem && modelIn.value.startsWith('gemini')) modelIn.value = 'gpt-4o-mini';
+    });
+
+    form.querySelectorAll('[data-pick-model]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const m = b.dataset.pickModel;
+        modelIn.value = m;
+        if (m.startsWith('gemini')) {
+          provSel.value = 'gemini';
+          gemGuide.classList.remove('hidden');
+          baseWrap.classList.add('hidden');
+        } else {
+          provSel.value = 'openai';
+          gemGuide.classList.add('hidden');
+          baseWrap.classList.remove('hidden');
+        }
+      });
+    });
+
+    const clrBtn = form.querySelector('#btn-clear-ai-key');
+    if (clrBtn) {
+      clrBtn.addEventListener('click', () => {
+        saveAIConfig({ ...aiConfig, apiKey: '' });
+        updateChromeStatus();
+        closeSheet();
+        renderActiveTab();
+        showToast('已清除 API Key，切回離線模式');
+      });
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const key = form.querySelector('#ai-key').value.trim();
+      if (!key) return showToast('請先貼上 API Key');
+
+      const prevCfg = { ...aiConfig };
+      saveAIConfig({
+        provider: provSel.value,
+        apiKey: key,
+        model: modelIn.value.trim(),
+        baseUrl: form.querySelector('#ai-baseurl').value.trim()
+      });
+
+      submitBtn.disabled = true;
+      submitBtn.textContent = '測試連線中…';
+      statusEl.textContent = '正在向 AI 傳送測試訊號…';
+
+      try {
+        await callLLM({
+          systemPrompt: '你是一位簡潔的連線測試助手。',
+          messages: [{ role: 'user', content: '請只回覆「OK」兩個字。' }],
+          expectJson: false
+        });
+        updateChromeStatus();
+        closeSheet();
+        renderActiveTab();
+        showToast('🎉 心理師 AI 連線成功！現在可以直接傾訴了');
+      } catch (err) {
+        saveAIConfig(prevCfg);
+        statusEl.style.color = 'var(--danger)';
+        statusEl.textContent = `連線失敗：${err.message}`;
+        submitBtn.disabled = false;
+        submitBtn.textContent = '重試連線並儲存';
+      }
+    });
+  }
+
   function openReclassifySheet(record) {
     openSheet(
-      '微調自動分類與人物',
+      '微調分類與對象',
       `
       <form id="reclass-form" class="stack-sm">
         <div class="field">
@@ -1420,45 +1736,27 @@
           <label class="field-label" for="rc-score">原本壓力強度 (${record.moodBefore}/10)</label>
           <input type="range" id="rc-score" class="range-input" min="1" max="10" value="${record.moodBefore}">
         </div>
-        <button type="submit" class="btn btn-primary btn-block">套用修正並更新分析</button>
+        <button type="submit" class="btn btn-primary btn-block">儲存修改</button>
       </form>
     `
     );
-
     document.getElementById('reclass-form').addEventListener('submit', (e) => {
       e.preventDefault();
       const f = e.target;
-      const newDomain = f.querySelector('#rc-domain').value;
-      const newPid = f.querySelector('#rc-person').value;
-      const newScore = Number(f.querySelector('#rc-score').value);
-      const p = state.people.find((x) => x.id === newPid);
-
-      record.domain = newDomain;
+      const p = state.people.find((x) => x.id === f.querySelector('#rc-person').value);
+      record.domain = f.querySelector('#rc-domain').value;
       record.personId = p ? p.id : '';
       record.personName = p ? p.name : '';
-      record.moodBefore = newScore;
-
-      const sk = classifyScenario(record.fact, newDomain);
-      const plan = buildScenarioPlan(sk, record.personName);
-      record.scenarioKey = sk;
-      record.scenarioLabel = plan.label;
-      record.empathy = plan.empathy;
-      record.otherTask = plan.otherTask;
-      record.myTask = plan.myTask;
-      record.reframe = plan.reframe;
-      record.scripts = { ...plan.scripts };
-      record.nextSteps = [...plan.nextSteps];
-      record.alerts = findPersonalAlerts(record.fact, newDomain, p);
-
+      record.moodBefore = Number(f.querySelector('#rc-score').value);
       saveState();
       closeSheet();
       renderAnalyzeView();
-      showToast('已重新分類並更新方案');
+      showToast('已更新分類與對象');
     });
   }
 
   // --------------------------------------------------------------------------
-  // TAB 2: MEMORY (PEOPLE / ME / EMOTION TREND)
+  // TAB 2: MEMORY (PEOPLE / ME / TREND & EVIDENCE)
   // --------------------------------------------------------------------------
   function getPersonCombinedHistory(person) {
     const manual = (person.interactions || []).map((x) => ({ ...x, fromLab: false }));
@@ -1467,7 +1765,7 @@
       .map((c) => ({
         id: c.id,
         date: c.date,
-        type: c.scenarioLabel || '傾訴分析',
+        type: c.scenarioLabel || '事件紀錄',
         drain: c.moodBefore,
         summary: c.fact,
         reflection: `壓力 ${c.moodBefore}→${c.moodAfter}｜${c.reframe || ''}`,
@@ -1488,14 +1786,12 @@
         <div id="memory-sub-content"></div>
       </div>
     `;
-
-    root.querySelectorAll('[data-mem-sub]').forEach((b) => {
+    root.querySelectorAll('[data-mem-sub]').forEach((b) =>
       b.addEventListener('click', () => {
         ui.memorySubTab = b.dataset.memSub;
         renderMemoryView();
-      });
-    });
-
+      })
+    );
     const sub = root.querySelector('#memory-sub-content');
     if (ui.memorySubTab === 'people') renderPeopleSection(sub);
     else if (ui.memorySubTab === 'me') renderMeSection(sub);
@@ -1512,21 +1808,15 @@
         <div class="row-between">
           <div>
             <h2 class="section-title">記住的人物與界線</h2>
-            <p class="section-subtitle">傾訴時提到的人會自動累積到這裡，也可手動補充</p>
+            <p class="section-subtitle">心理師每次回覆都會參考這些人物的消耗度與界線</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" id="btn-add-person">+ 新增人物</button>
         </div>
-
         <div class="chip-row">
           ${['all', 'family', 'work', 'other']
-            .map(
-              (d) => `<button type="button" class="chip ${ui.peopleFilter === d ? 'active' : ''}" data-p-filter="${d}">${
-                d === 'all' ? '全部' : domainLabel(d)
-              }</button>`
-            )
+            .map((d) => `<button type="button" class="chip ${ui.peopleFilter === d ? 'active' : ''}" data-p-filter="${d}">${d === 'all' ? '全部' : domainLabel(d)}</button>`)
             .join('')}
         </div>
-
         ${
           list.length
             ? list
@@ -1544,371 +1834,145 @@
                               <strong style="font-size:15.5px;">${esc(p.name)}</strong>
                               <span class="badge ${domainBadgeClass(p.domain)}">${esc(p.relation || domainLabel(p.domain))}</span>
                             </div>
-                            <div class="field-hint">${hist.length} 筆歷史紀錄・${(p.boundaries || []).length} 條界線原則</div>
+                            <div class="field-hint">${hist.length} 筆歷史・${(p.boundaries || []).length} 條界線原則</div>
                           </div>
                         </div>
                         <span class="badge ${dm.cls} tabular">消耗 ${p.drain}/10</span>
                       </div>
-                      <div class="drain-bar-track">
-                        <div class="drain-bar-fill" style="width:${Number(p.drain) * 10}%;background:${dm.color};"></div>
-                      </div>
-                      ${
-                        p.boundaries && p.boundaries.length
-                          ? `<div class="boundary-preview"><strong>界線原則：</strong>${esc(p.boundaries[0])}</div>`
-                          : ''
-                      }
+                      <div class="drain-bar-track"><div class="drain-bar-fill" style="width:${Number(p.drain) * 10}%;background:${dm.color};"></div></div>
+                      ${p.boundaries?.length ? `<div class="boundary-preview"><strong>界線原則：</strong>${esc(p.boundaries[0])}</div>` : ''}
                     </button>
                   `;
                 })
                 .join('')
-            : `<div class="empty-state"><div class="empty-title">還沒有人物記憶</div><div class="empty-desc">在首頁傾訴時提到「媽媽」「主管」等對象會自動記下來，也可以直接新增。</div></div>`
+            : `<div class="empty-state"><div class="empty-title">還沒有人物記憶</div><div class="empty-desc">傾訴時提到的對象會自動建檔，也可手動新增。</div></div>`
         }
       </div>
     `;
-
     container.querySelector('#btn-add-person').addEventListener('click', () => openPersonEditorSheet(null));
-    container.querySelectorAll('[data-p-filter]').forEach((b) => {
+    container.querySelectorAll('[data-p-filter]').forEach((b) =>
       b.addEventListener('click', () => {
         ui.peopleFilter = b.dataset.pFilter;
         renderPeopleSection(container);
-      });
-    });
-    container.querySelectorAll('[data-person-id]').forEach((c) => {
-      c.addEventListener('click', () => openPersonDetailSheet(c.dataset.personId));
-    });
+      })
+    );
+    container.querySelectorAll('[data-person-id]').forEach((c) =>
+      c.addEventListener('click', () => openPersonDetailSheet(c.dataset.personId))
+    );
   }
 
   function renderMeSection(container) {
     const p = state.profile;
     container.innerHTML = `
       <div class="stack">
-        <!-- Profile -->
         <div class="card stack-sm">
           <div class="row-between">
             <div>
               <h2 class="section-title">我的性格與背景</h2>
-              <p class="section-subtitle">分析事件與匯出 AI 簡報時會自動帶入</p>
+              <p class="section-subtitle">心理師 AI 每次思考都會帶著這份長期脈絡</p>
             </div>
             <button type="button" class="btn btn-tonal btn-sm" id="me-edit-profile">編輯</button>
           </div>
           <div class="memory-anchor-line">${esc(p.motto || '先穩住呼吸，再守住界線。')}</div>
-          ${
-            p.personalityTraits?.length
-              ? `<div class="tag-list">${p.personalityTraits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>`
-              : `<div class="field-hint">點「編輯」加上你的性格關鍵字。</div>`
-          }
+          ${p.personalityTraits?.length ? `<div class="tag-list">${p.personalityTraits.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
           ${p.coreNeeds ? `<div class="kv-block"><div class="kv-label">核心需求</div><div>${esc(p.coreNeeds)}</div></div>` : ''}
           ${p.familyContext ? `<div class="kv-block"><div class="kv-label">家庭背景</div><div>${esc(p.familyContext)}</div></div>` : ''}
           ${p.workContext ? `<div class="kv-block"><div class="kv-label">職場背景</div><div>${esc(p.workContext)}</div></div>` : ''}
         </div>
 
-        <!-- Core Values -->
         <div class="card stack-sm">
-          <div class="row-between">
-            <h3 class="section-title">核心價值觀 (${state.values.length})</h3>
-            <button type="button" class="btn btn-tonal btn-sm" id="me-add-val">+ 新增</button>
-          </div>
-          ${
-            state.values.length
-              ? state.values
-                  .map(
-                    (v) => `
-                  <div class="memory-item">
-                    <div class="row-between">
-                      <span class="memory-item-title">${esc(v.title)}</span>
-                      <button type="button" class="btn btn-ghost btn-sm" data-del-val="${v.id}">刪除</button>
-                    </div>
-                    ${v.why ? `<div class="memory-item-body">${esc(v.why)}</div>` : ''}
-                  </div>
-                `
-                  )
-                  .join('')
-              : `<div class="field-hint">尚未新增價值觀。</div>`
-          }
+          <div class="row-between"><h3 class="section-title">核心價值觀 (${state.values.length})</h3><button type="button" class="btn btn-tonal btn-sm" id="me-add-val">+ 新增</button></div>
+          ${state.values.length ? state.values.map((v) => `<div class="memory-item"><div class="row-between"><span class="memory-item-title">${esc(v.title)}</span><button type="button" class="btn btn-ghost btn-sm" data-del-val="${v.id}">刪除</button></div>${v.why ? `<div class="memory-item-body">${esc(v.why)}</div>` : ''}</div>`).join('') : `<div class="field-hint">尚未新增價值觀。</div>`}
         </div>
 
-        <!-- Triggers -->
         <div class="card stack-sm">
-          <div class="row-between">
-            <h3 class="section-title">情緒地雷 (${state.triggers.length})</h3>
-            <button type="button" class="btn btn-tonal btn-sm" id="me-add-trigger">+ 新增</button>
-          </div>
-          ${
-            state.triggers.length
-              ? state.triggers
-                  .map(
-                    (t) => `
-                  <div class="memory-item">
-                    <div class="row-between">
-                      <div class="row">
-                        <span class="badge ${domainBadgeClass(t.domain)}">${domainLabel(t.domain)}</span>
-                        <span class="memory-item-title">${esc(t.title)}</span>
-                      </div>
-                      <button type="button" class="btn btn-ghost btn-sm" data-del-trg="${t.id}">刪除</button>
-                    </div>
-                    ${t.anchor ? `<div class="memory-anchor-line">提醒：${esc(t.anchor)}</div>` : ''}
-                  </div>
-                `
-                  )
-                  .join('')
-              : `<div class="field-hint">尚未新增情緒地雷。</div>`
-          }
+          <div class="row-between"><h3 class="section-title">情緒地雷 (${state.triggers.length})</h3><button type="button" class="btn btn-tonal btn-sm" id="me-add-trigger">+ 新增</button></div>
+          ${state.triggers.length ? state.triggers.map((t) => `<div class="memory-item"><div class="row-between"><div class="row"><span class="badge ${domainBadgeClass(t.domain)}">${domainLabel(t.domain)}</span><span class="memory-item-title">${esc(t.title)}</span></div><button type="button" class="btn btn-ghost btn-sm" data-del-trg="${t.id}">刪除</button></div>${t.anchor ? `<div class="memory-anchor-line">提醒：${esc(t.anchor)}</div>` : ''}</div>`).join('') : `<div class="field-hint">尚未新增情緒地雷。</div>`}
         </div>
 
-        <!-- Patterns -->
         <div class="card stack-sm">
-          <div class="row-between">
-            <h3 class="section-title">內耗模式 (${state.patterns.length})</h3>
-            <button type="button" class="btn btn-tonal btn-sm" id="me-add-pattern">+ 新增</button>
-          </div>
-          ${
-            state.patterns.length
-              ? state.patterns
-                  .map(
-                    (pt) => `
-                  <div class="memory-item">
-                    <div class="row-between">
-                      <span class="memory-item-title">${esc(pt.title)}</span>
-                      <button type="button" class="btn btn-ghost btn-sm" data-del-pat="${pt.id}">刪除</button>
-                    </div>
-                    ${pt.breaker ? `<div class="memory-anchor-line">中斷開關：${esc(pt.breaker)}</div>` : ''}
-                  </div>
-                `
-                  )
-                  .join('')
-              : `<div class="field-hint">尚未新增內耗模式。</div>`
-          }
+          <div class="row-between"><h3 class="section-title">內耗模式 (${state.patterns.length})</h3><button type="button" class="btn btn-tonal btn-sm" id="me-add-pattern">+ 新增</button></div>
+          ${state.patterns.length ? state.patterns.map((pt) => `<div class="memory-item"><div class="row-between"><span class="memory-item-title">${esc(pt.title)}</span><button type="button" class="btn btn-ghost btn-sm" data-del-pat="${pt.id}">刪除</button></div>${pt.breaker ? `<div class="memory-anchor-line">中斷開關：${esc(pt.breaker)}</div>` : ''}</div>`).join('') : `<div class="field-hint">尚未新增內耗模式。</div>`}
         </div>
 
-        <!-- Thought Notes -->
         <div class="card stack-sm">
-          <div class="row-between">
-            <h3 class="section-title">想法筆記 (${state.notes.length})</h3>
-            <button type="button" class="btn btn-tonal btn-sm" id="me-add-note">+ 寫筆記</button>
-          </div>
-          ${
-            state.notes.length
-              ? state.notes
-                  .map(
-                    (n) => `
-                  <div class="memory-item">
-                    <div class="row-between">
-                      <div class="row">
-                        <span class="badge ${domainBadgeClass(n.domain)}">${domainLabel(n.domain)}</span>
-                        <span class="memory-item-title">${esc(n.title)}</span>
-                      </div>
-                      <button type="button" class="btn btn-ghost btn-sm" data-del-note="${n.id}">刪除</button>
-                    </div>
-                    <div class="memory-item-body">${esc(n.content)}</div>
-                  </div>
-                `
-                  )
-                  .join('')
-              : `<div class="field-hint">隨時記下零散的覺察與提醒。</div>`
-          }
+          <div class="row-between"><h3 class="section-title">想法筆記 (${state.notes.length})</h3><button type="button" class="btn btn-tonal btn-sm" id="me-add-note">+ 寫筆記</button></div>
+          ${state.notes.length ? state.notes.map((n) => `<div class="memory-item"><div class="row-between"><div class="row"><span class="badge ${domainBadgeClass(n.domain)}">${domainLabel(n.domain)}</span><span class="memory-item-title">${esc(n.title)}</span></div><button type="button" class="btn btn-ghost btn-sm" data-del-note="${n.id}">刪除</button></div><div class="memory-item-body">${esc(n.content)}</div></div>`).join('') : `<div class="field-hint">隨時記下零散的覺察與提醒。</div>`}
         </div>
       </div>
     `;
-
     container.querySelector('#me-edit-profile').addEventListener('click', openProfileEditor);
     container.querySelector('#me-add-val').addEventListener('click', openValueEditor);
     container.querySelector('#me-add-trigger').addEventListener('click', openTriggerEditor);
     container.querySelector('#me-add-pattern').addEventListener('click', openPatternEditor);
     container.querySelector('#me-add-note').addEventListener('click', openNoteEditor);
-
-    container.querySelectorAll('[data-del-val]').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.values = state.values.filter((x) => x.id !== b.dataset.delVal);
-        saveState();
-        renderMeSection(container);
-      })
-    );
-    container.querySelectorAll('[data-del-trg]').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.triggers = state.triggers.filter((x) => x.id !== b.dataset.delTrg);
-        saveState();
-        renderMeSection(container);
-      })
-    );
-    container.querySelectorAll('[data-del-pat]').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.patterns = state.patterns.filter((x) => x.id !== b.dataset.delPat);
-        saveState();
-        renderMeSection(container);
-      })
-    );
-    container.querySelectorAll('[data-del-note]').forEach((b) =>
-      b.addEventListener('click', () => {
-        state.notes = state.notes.filter((x) => x.id !== b.dataset.delNote);
-        saveState();
-        renderMeSection(container);
-      })
-    );
+    container.querySelectorAll('[data-del-val]').forEach((b) => b.addEventListener('click', () => { state.values = state.values.filter((x) => x.id !== b.dataset.delVal); saveState(); renderMeSection(container); }));
+    container.querySelectorAll('[data-del-trg]').forEach((b) => b.addEventListener('click', () => { state.triggers = state.triggers.filter((x) => x.id !== b.dataset.delTrg); saveState(); renderMeSection(container); }));
+    container.querySelectorAll('[data-del-pat]').forEach((b) => b.addEventListener('click', () => { state.patterns = state.patterns.filter((x) => x.id !== b.dataset.delPat); saveState(); renderMeSection(container); }));
+    container.querySelectorAll('[data-del-note]').forEach((b) => b.addEventListener('click', () => { state.notes = state.notes.filter((x) => x.id !== b.dataset.delNote); saveState(); renderMeSection(container); }));
   }
 
   function renderTrendAndEvidenceSection(container) {
-    const filteredMoods = state.moods
-      .filter((m) => ui.chartDomain === 'all' || m.domain === ui.chartDomain)
-      .slice(-12);
-
-    const avgMood = filteredMoods.length
-      ? (filteredMoods.reduce((s, m) => s + Number(m.score), 0) / filteredMoods.length).toFixed(1)
-      : '—';
-
-    const avgDrop = state.conflicts.length
-      ? (
-          state.conflicts.reduce((s, c) => s + (Number(c.moodBefore) - Number(c.moodAfter)), 0) /
-          state.conflicts.length
-        ).toFixed(1)
-      : '—';
+    const filteredMoods = state.moods.filter((m) => ui.chartDomain === 'all' || m.domain === ui.chartDomain).slice(-12);
+    const avgMood = filteredMoods.length ? (filteredMoods.reduce((s, m) => s + Number(m.score), 0) / filteredMoods.length).toFixed(1) : '—';
+    const avgDrop = state.conflicts.length ? (state.conflicts.reduce((s, c) => s + (Number(c.moodBefore) - Number(c.moodAfter)), 0) / state.conflicts.length).toFixed(1) : '—';
 
     container.innerHTML = `
       <div class="stack">
         <div class="card">
           <div class="section-head">
-            <div>
-              <h2 class="section-title">情緒強度趨勢圖</h2>
-              <p class="section-subtitle">每次傾訴分析與回穩都會自動畫在這裡</p>
-            </div>
+            <div><h2 class="section-title">情緒強度趨勢圖</h2><p class="section-subtitle">每次傾訴分析與回穩都會自動記錄</p></div>
             <button type="button" class="btn btn-tonal btn-sm" id="tr-add-mood">+ 紀錄此刻</button>
           </div>
           <div class="chip-row" style="margin-bottom:8px;">
-            ${['all', 'family', 'work', 'self']
-              .map(
-                (d) => `<button type="button" class="chip ${ui.chartDomain === d ? 'active' : ''}" data-c-dom="${d}">${
-                  d === 'all' ? '全部' : domainLabel(d)
-                }</button>`
-              )
-              .join('')}
+            ${['all', 'family', 'work', 'self'].map((d) => `<button type="button" class="chip ${ui.chartDomain === d ? 'active' : ''}" data-c-dom="${d}">${d === 'all' ? '全部' : domainLabel(d)}</button>`).join('')}
           </div>
           ${renderMoodChartHTML(filteredMoods)}
           <div class="metrics-grid">
             <div class="metric-tile"><div class="metric-val tabular">${avgMood}</div><div class="metric-label">平均強度</div></div>
-            <div class="metric-tile"><div class="metric-val tabular">${avgDrop === '—' ? '—' : `-${avgDrop}`}</div><div class="metric-label">分析平均降溫</div></div>
-            <div class="metric-tile"><div class="metric-val tabular">${state.conflicts.length}</div><div class="metric-label">累計分析次數</div></div>
+            <div class="metric-tile"><div class="metric-val tabular">${avgDrop === '—' ? '—' : `-${avgDrop}`}</div><div class="metric-label">平均降溫</div></div>
+            <div class="metric-tile"><div class="metric-val tabular">${state.conflicts.length}</div><div class="metric-label">累計會談</div></div>
           </div>
         </div>
-
         <div class="card stack-sm">
-          <div class="row-between">
-            <div>
-              <h3 class="section-title">力量證據庫 (${state.evidence.length})</h3>
-              <p class="section-subtitle">自我懷疑時回頭看看你穩住自己的證據</p>
-            </div>
-            <button type="button" class="btn btn-tonal btn-sm" id="tr-add-ev">+ 新增</button>
-          </div>
-          ${
-            state.evidence.length
-              ? state.evidence
-                  .map(
-                    (ev) => `
-                  <div class="memory-item">
-                    <div class="row-between">
-                      <div class="row">
-                        <span class="badge ${domainBadgeClass(ev.domain)}">${domainLabel(ev.domain)}</span>
-                        <span class="field-hint tabular">${formatDate(ev.date)}</span>
-                      </div>
-                      <button type="button" class="btn btn-ghost btn-sm" data-del-ev="${ev.id}">刪除</button>
-                    </div>
-                    <div class="memory-item-title">${esc(ev.title)}</div>
-                    <div class="memory-item-body">${esc(ev.detail)}</div>
-                  </div>
-                `
-                  )
-                  .join('')
-              : `<div class="field-hint">還沒有力量證據，下次守住界線時記得記下一筆！</div>`
-          }
+          <div class="row-between"><div><h3 class="section-title">力量證據庫 (${state.evidence.length})</h3><p class="section-subtitle">自我懷疑時回頭看看你穩住自己的真實證據</p></div><button type="button" class="btn btn-tonal btn-sm" id="tr-add-ev">+ 新增</button></div>
+          ${state.evidence.length ? state.evidence.map((ev) => `<div class="memory-item"><div class="row-between"><div class="row"><span class="badge ${domainBadgeClass(ev.domain)}">${domainLabel(ev.domain)}</span><span class="field-hint tabular">${formatDate(ev.date)}</span></div><button type="button" class="btn btn-ghost btn-sm" data-del-ev="${ev.id}">刪除</button></div><div class="memory-item-title">${esc(ev.title)}</div><div class="memory-item-body">${esc(ev.detail)}</div></div>`).join('') : `<div class="field-hint">還沒有力量證據。</div>`}
         </div>
       </div>
     `;
-
     container.querySelector('#tr-add-mood').addEventListener('click', () => openMoodCheckinSheet());
     container.querySelector('#tr-add-ev').addEventListener('click', () => openEvidenceEditor());
-    container.querySelectorAll('[data-c-dom]').forEach((b) => {
-      b.addEventListener('click', () => {
-        ui.chartDomain = b.dataset.cDom;
-        ui.selectedMoodId = null;
-        renderTrendAndEvidenceSection(container);
-      });
-    });
-    container.querySelectorAll('[data-mood-point]').forEach((pt) => {
-      pt.addEventListener('click', () => {
-        ui.selectedMoodId = pt.dataset.moodPoint;
-        renderTrendAndEvidenceSection(container);
-      });
-    });
-    container.querySelectorAll('[data-del-ev]').forEach((b) => {
-      b.addEventListener('click', () => {
-        state.evidence = state.evidence.filter((e) => e.id !== b.dataset.delEv);
-        saveState();
-        renderTrendAndEvidenceSection(container);
-      });
-    });
+    container.querySelectorAll('[data-c-dom]').forEach((b) => b.addEventListener('click', () => { ui.chartDomain = b.dataset.cDom; ui.selectedMoodId = null; renderTrendAndEvidenceSection(container); }));
+    container.querySelectorAll('[data-mood-point]').forEach((pt) => pt.addEventListener('click', () => { ui.selectedMoodId = pt.dataset.moodPoint; renderTrendAndEvidenceSection(container); }));
+    container.querySelectorAll('[data-del-ev]').forEach((b) => b.addEventListener('click', () => { state.evidence = state.evidence.filter((e) => e.id !== b.dataset.delEv); saveState(); renderTrendAndEvidenceSection(container); }));
   }
 
   function renderMoodChartHTML(points) {
-    if (!points.length) {
-      return `<div class="card-subtle" style="text-align:center;padding:20px;"><div class="memory-item-body">尚無情緒紀錄點。</div></div>`;
-    }
-    const W = 340, H = 158, padL = 26, padR = 14, padT = 14, padB = 26;
-    const plotW = W - padL - padR, plotH = H - padT - padB;
-
-    const coords = points.map((m, idx) => {
-      const x = points.length === 1 ? padL + plotW / 2 : padL + (plotW * idx) / (points.length - 1);
-      const y = padT + plotH - ((Number(m.score) - 1) / 9) * plotH;
-      return { ...m, x, y };
-    });
-
+    if (!points.length) return `<div class="card-subtle" style="text-align:center;padding:20px;"><div class="memory-item-body">尚無情緒紀錄點。</div></div>`;
+    const W = 340, H = 158, padL = 26, padR = 14, padT = 14, padB = 26, plotW = W - padL - padR, plotH = H - padT - padB;
+    const coords = points.map((m, idx) => ({
+      ...m,
+      x: points.length === 1 ? padL + plotW / 2 : padL + (plotW * idx) / (points.length - 1),
+      y: padT + plotH - ((Number(m.score) - 1) / 9) * plotH
+    }));
     const polyPoints = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-    const areaPath =
-      coords.length > 1
-        ? `M ${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} ` +
-          coords.map((c) => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ') +
-          ` L ${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
-        : '';
-
+    const areaPath = coords.length > 1 ? `M ${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} ${coords.map((c) => `L ${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ')} L ${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z` : '';
     const selected = coords.find((c) => c.id === ui.selectedMoodId) || coords[coords.length - 1];
     const tone = moodTone(selected.score);
     const ptColor = (d) => (d === 'family' ? 'var(--family)' : d === 'work' ? 'var(--work)' : 'var(--primary)');
 
     return `
       <div class="chart-box">
-        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="情緒強度趨勢折線圖">
-          <defs>
-            <linearGradient id="moodAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="var(--primary)" stop-opacity="0.24"/>
-              <stop offset="100%" stop-color="var(--primary)" stop-opacity="0.01"/>
-            </linearGradient>
-          </defs>
-          ${[10, 7, 4, 1]
-            .map((v) => {
-              const y = padT + plotH - ((v - 1) / 9) * plotH;
-              return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="${v === 7 ? '3 3' : '0'}" stroke-width="1"/>
-              <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--text-muted)">${v}</text>`;
-            })
-            .join('')}
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="情緒強度趨勢圖">
+          <defs><linearGradient id="moodAreaGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--primary)" stop-opacity="0.24"/><stop offset="100%" stop-color="var(--primary)" stop-opacity="0.01"/></linearGradient></defs>
+          ${[10, 7, 4, 1].map((v) => { const y = padT + plotH - ((v - 1) / 9) * plotH; return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-dasharray="${v === 7 ? '3 3' : '0'}" stroke-width="1"/><text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--text-muted)">${v}</text>`; }).join('')}
           ${areaPath ? `<path d="${areaPath}" fill="url(#moodAreaGrad)"/>` : ''}
           ${coords.length > 1 ? `<polyline fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}"/>` : ''}
-          ${coords
-            .map((c, idx) => {
-              const isSel = c.id === selected.id;
-              const showX = coords.length <= 6 || idx === 0 || idx === coords.length - 1 || idx % 2 === 0;
-              return `<g class="chart-point-btn" data-mood-point="${c.id}">
-                <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="12" fill="transparent"/>
-                ${isSel ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="8" fill="${ptColor(c.domain)}" fill-opacity="0.22"/>` : ''}
-                <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isSel ? 5.2 : 4}" fill="${ptColor(c.domain)}" stroke="var(--surface)" stroke-width="2"/>
-              </g>
-              ${showX ? `<text x="${c.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="var(--text-muted)">${esc(formatShortDate(c.date))}</text>` : ''}`;
-            })
-            .join('')}
+          ${coords.map((c, idx) => { const isSel = c.id === selected.id; const showX = coords.length <= 6 || idx === 0 || idx === coords.length - 1 || idx % 2 === 0; return `<g class="chart-point-btn" data-mood-point="${c.id}"><circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="12" fill="transparent"/>${isSel ? `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="8" fill="${ptColor(c.domain)}" fill-opacity="0.22"/>` : ''}<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${isSel ? 5.2 : 4}" fill="${ptColor(c.domain)}" stroke="var(--surface)" stroke-width="2"/></g>${showX ? `<text x="${c.x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="var(--text-muted)">${esc(formatShortDate(c.date))}</text>` : ''}`; }).join('')}
         </svg>
         <div class="chart-tooltip">
           <div>
-            <div class="row" style="gap:6px;margin-bottom:2px;">
-              <span class="badge ${domainBadgeClass(selected.domain)}">${domainLabel(selected.domain)}</span>
-              <span class="badge ${tone.cls} tabular">強度 ${selected.score}/10</span>
-              <span class="field-hint tabular">${formatShortDate(selected.date)}</span>
-            </div>
+            <div class="row" style="gap:6px;margin-bottom:2px;"><span class="badge ${domainBadgeClass(selected.domain)}">${domainLabel(selected.domain)}</span><span class="badge ${tone.cls} tabular">強度 ${selected.score}/10</span><span class="field-hint tabular">${formatShortDate(selected.date)}</span></div>
             <div style="color:var(--text);font-size:12.5px;">${esc(selected.note || selected.tag || '')}</div>
           </div>
         </div>
@@ -1917,7 +1981,7 @@
   }
 
   // --------------------------------------------------------------------------
-  // TAB 3: TOOLS & BACKUP (60s Breath / Scripts / AI Brief & Data)
+  // TAB 3: TOOLS, AI CONNECTION & BACKUP
   // --------------------------------------------------------------------------
   function renderToolsView() {
     const root = document.getElementById('tools-container');
@@ -1926,20 +1990,18 @@
         <div class="segmented">
           <button type="button" class="seg-btn ${ui.toolsSubTab === 'breathe' ? 'active' : ''}" data-t-sub="breathe">60秒呼吸</button>
           <button type="button" class="seg-btn ${ui.toolsSubTab === 'scripts' ? 'active' : ''}" data-t-sub="scripts">實戰話術庫</button>
-          <button type="button" class="seg-btn ${ui.toolsSubTab === 'data' ? 'active' : ''}" data-t-sub="data">備份與設定</button>
+          <button type="button" class="seg-btn ${ui.toolsSubTab === 'data' ? 'active' : ''}" data-t-sub="data">AI與備份</button>
         </div>
         <div id="tools-sub-content"></div>
       </div>
     `;
-
-    root.querySelectorAll('[data-t-sub]').forEach((b) => {
+    root.querySelectorAll('[data-t-sub]').forEach((b) =>
       b.addEventListener('click', () => {
         stopBreather();
         ui.toolsSubTab = b.dataset.tSub;
         renderToolsView();
-      });
-    });
-
+      })
+    );
     const sub = root.querySelector('#tools-sub-content');
     if (ui.toolsSubTab === 'breathe') renderBreatherUI(sub);
     else if (ui.toolsSubTab === 'scripts') renderScriptsVault(sub);
@@ -1957,130 +2019,58 @@
 
     container.innerHTML = `
       <div class="stack-sm">
-        <div class="row-between">
-          <div>
-            <h2 class="section-title">實戰界線話術庫</h2>
-            <p class="section-subtitle">每則皆含溫和／堅定／果斷 3 種力道</p>
-          </div>
-          <button type="button" class="btn btn-primary btn-sm" id="btn-add-script">+ 新增話術</button>
-        </div>
-        <input type="search" id="script-search" class="input" value="${esc(ui.scriptSearch)}" placeholder="搜尋情境，如：插單、比較、下班、為你好…">
-        <div class="chip-row">
-          ${[['all', '全部'], ['family', '家庭'], ['work', '職場'], ['fav', '★ 已收藏']]
-            .map(([k, lbl]) => `<button type="button" class="chip ${ui.scriptFilter === k ? 'active' : ''}" data-s-filter="${k}">${lbl}</button>`)
-            .join('')}
-        </div>
-        ${
-          list.length
-            ? list
-                .map((s) => {
-                  const tier = ui.scriptActiveTier[s.id] || 'firm';
-                  const activeText = s[tier] || s.firm || s.gentle || s.decisive || '';
-                  return `
-                    <article class="script-card">
-                      <div class="row-between">
-                        <div class="row" style="min-width:0;">
-                          <span class="badge ${domainBadgeClass(s.domain)}">${domainLabel(s.domain)}</span>
-                          <strong style="font-size:14.5px;">${esc(s.scenario)}</strong>
-                        </div>
-                        <button type="button" class="icon-btn icon-btn-sm" data-fav-script="${s.id}" aria-label="收藏話術">
-                          <span style="font-size:17px;color:${s.favorite ? 'var(--warn)' : 'var(--text-muted)'};">${s.favorite ? '★' : '☆'}</span>
-                        </button>
-                      </div>
-                      <div class="segmented">
-                        ${[['gentle', '🌿 溫和'], ['firm', '⚓ 堅定'], ['decisive', '🛡️ 果斷']]
-                          .map(([k, lbl]) => `<button type="button" class="seg-btn ${tier === k ? 'active' : ''}" data-script-tier="${s.id}:${k}">${lbl}</button>`)
-                          .join('')}
-                      </div>
-                      <div class="script-quote">${esc(activeText)}</div>
-                      <div class="row-between">
-                        <button type="button" class="btn btn-ghost btn-sm" data-del-script="${s.id}">刪除</button>
-                        <button type="button" class="btn btn-tonal btn-sm" data-copy-script="${s.id}">一鍵複製</button>
-                      </div>
-                    </article>
-                  `;
-                })
-                .join('')
-            : `<div class="empty-state"><div class="empty-title">找不到符合的話術</div></div>`
-        }
+        <div class="row-between"><div><h2 class="section-title">實戰界線話術庫</h2><p class="section-subtitle">溫和／堅定／果斷 3 力道一鍵複製</p></div><button type="button" class="btn btn-primary btn-sm" id="btn-add-script">+ 新增</button></div>
+        <input type="search" id="script-search" class="input" value="${esc(ui.scriptSearch)}" placeholder="搜尋情境…">
+        <div class="chip-row">${[['all', '全部'], ['family', '家庭'], ['work', '職場'], ['fav', '★ 已收藏']].map(([k, lbl]) => `<button type="button" class="chip ${ui.scriptFilter === k ? 'active' : ''}" data-s-filter="${k}">${lbl}</button>`).join('')}</div>
+        ${list.map((s) => {
+          const tier = ui.scriptActiveTier[s.id] || 'firm';
+          return `<article class="script-card">
+            <div class="row-between"><div class="row" style="min-width:0;"><span class="badge ${domainBadgeClass(s.domain)}">${domainLabel(s.domain)}</span><strong style="font-size:14.5px;">${esc(s.scenario)}</strong></div><button type="button" class="icon-btn icon-btn-sm" data-fav-script="${s.id}"><span style="font-size:17px;color:${s.favorite ? 'var(--warn)' : 'var(--text-muted)'};">${s.favorite ? '★' : '☆'}</span></button></div>
+            <div class="segmented">${[['gentle', '🌿 溫和'], ['firm', '⚓ 堅定'], ['decisive', '🛡️ 果斷']].map(([k, lbl]) => `<button type="button" class="seg-btn ${tier === k ? 'active' : ''}" data-script-tier="${s.id}:${k}">${lbl}</button>`).join('')}</div>
+            <div class="script-quote">${esc(s[tier] || s.firm || s.gentle || '')}</div>
+            <div class="row-between"><button type="button" class="btn btn-ghost btn-sm" data-del-script="${s.id}">刪除</button><button type="button" class="btn btn-tonal btn-sm" data-copy-script="${s.id}">一鍵複製</button></div>
+          </article>`;
+        }).join('')}
       </div>
     `;
-
-    container.querySelector('#btn-add-script').addEventListener('click', () => openScriptEditor(null));
-    container.querySelector('#script-search').addEventListener('input', (e) => {
-      ui.scriptSearch = e.target.value;
-      renderScriptsVault(container);
-      const inp = container.querySelector('#script-search');
-      inp.focus();
-      inp.setSelectionRange(inp.value.length, inp.value.length);
-    });
-    container.querySelectorAll('[data-s-filter]').forEach((b) =>
-      b.addEventListener('click', () => {
-        ui.scriptFilter = b.dataset.sFilter;
-        renderScriptsVault(container);
-      })
-    );
-    container.querySelectorAll('[data-script-tier]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const [sid, t] = b.dataset.scriptTier.split(':');
-        ui.scriptActiveTier[sid] = t;
-        renderScriptsVault(container);
-      })
-    );
-    container.querySelectorAll('[data-fav-script]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const sc = state.scripts.find((x) => x.id === b.dataset.favScript);
-        if (!sc) return;
-        sc.favorite = !sc.favorite;
-        saveState();
-        renderScriptsVault(container);
-      })
-    );
-    container.querySelectorAll('[data-copy-script]').forEach((b) =>
-      b.addEventListener('click', () => {
-        const sc = state.scripts.find((x) => x.id === b.dataset.copyScript);
-        if (!sc) return;
-        const tier = ui.scriptActiveTier[sc.id] || 'firm';
-        copyText(sc[tier] || sc.firm || sc.gentle || sc.decisive, '已複製實戰話術！');
-      })
-    );
-    container.querySelectorAll('[data-del-script]').forEach((b) =>
-      b.addEventListener('click', () => {
-        if (!confirm('確定要刪除這則話術嗎？')) return;
-        state.scripts = state.scripts.filter((x) => x.id !== b.dataset.delScript);
-        saveState();
-        renderScriptsVault(container);
-      })
-    );
+    container.querySelector('#btn-add-script').addEventListener('click', openScriptEditor);
+    container.querySelector('#script-search').addEventListener('input', (e) => { ui.scriptSearch = e.target.value; renderScriptsVault(container); const inp = container.querySelector('#script-search'); inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); });
+    container.querySelectorAll('[data-s-filter]').forEach((b) => b.addEventListener('click', () => { ui.scriptFilter = b.dataset.sFilter; renderScriptsVault(container); }));
+    container.querySelectorAll('[data-script-tier]').forEach((b) => b.addEventListener('click', () => { const [sid, t] = b.dataset.scriptTier.split(':'); ui.scriptActiveTier[sid] = t; renderScriptsVault(container); }));
+    container.querySelectorAll('[data-fav-script]').forEach((b) => b.addEventListener('click', () => { const sc = state.scripts.find((x) => x.id === b.dataset.favScript); if (sc) { sc.favorite = !sc.favorite; saveState(); renderScriptsVault(container); } }));
+    container.querySelectorAll('[data-copy-script]').forEach((b) => b.addEventListener('click', () => { const sc = state.scripts.find((x) => x.id === b.dataset.copyScript); if (sc) copyText(sc[ui.scriptActiveTier[sc.id] || 'firm'] || sc.firm, '已複製話術！'); }));
+    container.querySelectorAll('[data-del-script]').forEach((b) => b.addEventListener('click', () => { if (confirm('確定刪除這則話術？')) { state.scripts = state.scripts.filter((x) => x.id !== b.dataset.delScript); saveState(); renderScriptsVault(container); } }));
   }
 
   function renderDataAndSettingsSection(container) {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     container.innerHTML = `
       <div class="stack">
-        <div class="card stack-sm">
-          <h2 class="section-title">外觀主題</h2>
-          <div class="segmented">
-            ${[['light', '淺色'], ['dark', '深色'], ['auto', '自動跟隨系統']]
-              .map(([m, lbl]) => `<button type="button" class="seg-btn ${state.meta.theme === m ? 'active' : ''}" data-set-theme="${m}">${lbl}</button>`)
-              .join('')}
+        <div class="card-tinted stack-sm">
+          <div class="row-between">
+            <div>
+              <h2 class="section-title">真實心理師 AI 連線</h2>
+              <p class="section-subtitle">${isAIConnected() ? `✅ 已連線 ${esc(aiConfig.provider === 'gemini' ? 'Google Gemini' : 'OpenAI 相容')}（${esc(aiConfig.model)}）` : '接入免費 Google Gemini API，讓每次傾訴都能獲得逐字深度思考與連續對話'}</p>
+            </div>
           </div>
+          <button type="button" class="btn btn-primary btn-sm" id="t-open-ai">${isAIConnected() ? '管理 AI 模型與金鑰' : '立即設定免費 Gemini AI'}</button>
         </div>
 
-        <div class="card-tinted stack-sm">
-          <h3 class="section-title">一鍵複製記憶簡報給 AI</h3>
-          <p class="section-subtitle">把你的性格、地雷、人物界線與近期分析整理成 Markdown，貼給 Gemini / ChatGPT / Claude 延續對話。</p>
+        <div class="card stack-sm">
+          <h3 class="section-title">外觀主題</h3>
+          <div class="segmented">${[['light', '淺色'], ['dark', '深色'], ['auto', '自動跟隨系統']].map(([m, lbl]) => `<button type="button" class="seg-btn ${state.meta.theme === m ? 'active' : ''}" data-set-theme="${m}">${lbl}</button>`).join('')}</div>
+        </div>
+
+        <div class="card stack-sm">
+          <h3 class="section-title">複製記憶簡報給外部 AI</h3>
           <div class="row-wrap">
-            <button type="button" class="btn btn-primary btn-sm" id="t-copy-brief">一鍵複製完整簡報</button>
+            <button type="button" class="btn btn-tonal btn-sm" id="t-copy-brief">一鍵複製完整簡報</button>
             <button type="button" class="btn btn-outline btn-sm" id="t-preview-brief">自訂與預覽</button>
           </div>
         </div>
 
         <div class="card stack-sm">
           <h3 class="section-title">本機 JSON 備份與還原</h3>
-          <p class="section-subtitle">所有資料皆私密儲存在你的手機瀏覽器中，換機前可匯出備份。</p>
           <div class="row">
             <button type="button" class="btn btn-outline" style="flex:1;" id="t-export-json">匯出 JSON 備份</button>
             <button type="button" class="btn btn-outline" style="flex:1;" id="t-import-json">還原 JSON 備份</button>
@@ -2089,101 +2079,51 @@
 
         <div class="card stack-sm">
           <h3 class="section-title">範例模式與真實檔案</h3>
-          ${
-            state.meta.isDemoMode
-              ? `<p class="section-subtitle">目前載入了預設範例檔案。準備好就能一鍵清空，開始屬於你的真實紀錄。</p>
-                 <button type="button" class="btn btn-primary btn-block" id="t-clear-demo">清空範例資料，切換真實檔案</button>`
-              : `<p class="section-subtitle">目前正在使用你的真實檔案。</p>
-                 <button type="button" class="btn btn-outline btn-block" id="t-reload-demo">重新載入範例資料（會覆蓋目前資料）</button>`
-          }
+          ${state.meta.isDemoMode
+            ? `<button type="button" class="btn btn-primary btn-block" id="t-clear-demo">清空範例資料，切換真實檔案</button>`
+            : `<button type="button" class="btn btn-outline btn-block" id="t-reload-demo">重新載入範例資料（會覆蓋目前資料）</button>`}
         </div>
 
         <div class="card stack-xs">
           <h3 class="section-title">Android PWA 安裝狀態</h3>
-          <p class="section-subtitle">${
-            isStandalone
-              ? '✅ 目前已以獨立 App 模式運行，支援完全離線使用。'
-              : ui.deferredInstallPrompt
-              ? '📲 已就緒！點擊下方按鈕即可安裝到 Android 主畫面。'
-              : '若未看到安裝橫幅，請點 Chrome 右上角「⋮」→「安裝應用程式」或「加到主畫面」。'
-          }</p>
+          <p class="section-subtitle">${isStandalone ? '✅ 已以獨立 App 模式運行。' : ui.deferredInstallPrompt ? '📲 可立即安裝到主畫面。' : '點 Chrome 右上角「⋮」→「安裝應用程式」即可加到主畫面。'}</p>
           ${!isStandalone && ui.deferredInstallPrompt ? `<button type="button" class="btn btn-primary btn-sm" id="t-install-now">立即安裝到主畫面</button>` : ''}
         </div>
       </div>
     `;
-
-    container.querySelectorAll('[data-set-theme]').forEach((b) =>
-      b.addEventListener('click', () => {
-        setTheme(b.dataset.setTheme);
-        renderDataAndSettingsSection(container);
-        showToast('已切換主題');
-      })
-    );
-    container.querySelector('#t-copy-brief').addEventListener('click', () => {
-      copyText(generateAIBriefing(), '已複製「個人與人物記憶簡報」！');
-    });
+    container.querySelector('#t-open-ai').addEventListener('click', openAISettingsSheet);
+    container.querySelectorAll('[data-set-theme]').forEach((b) => b.addEventListener('click', () => { setTheme(b.dataset.setTheme); renderDataAndSettingsSection(container); showToast('已切換主題'); }));
+    container.querySelector('#t-copy-brief').addEventListener('click', () => copyText(generateAIBriefing(), '已複製記憶簡報！'));
     container.querySelector('#t-preview-brief').addEventListener('click', openAIBriefSheet);
     container.querySelector('#t-export-json').addEventListener('click', exportJSONBackup);
     container.querySelector('#t-import-json').addEventListener('click', triggerJSONImport);
-
     const clr = container.querySelector('#t-clear-demo');
     if (clr) clr.addEventListener('click', openClearDemoSheet);
-
     const rel = container.querySelector('#t-reload-demo');
-    if (rel) {
-      rel.addEventListener('click', () => {
-        if (!confirm('確定覆蓋目前資料並重新載入範例檔案嗎？建議先匯出 JSON 備份。')) return;
-        const t = state.meta.theme;
-        state = createDemoState();
-        state.meta.theme = t;
-        ui.activeResultId = null;
-        saveState();
-        renderActiveTab();
-        showToast('已重新載入範例檔案');
-      });
-    }
-
+    if (rel) rel.addEventListener('click', () => { if (confirm('確定覆蓋目前資料並重新載入範例嗎？')) { const t = state.meta.theme; state = createDemoState(); state.meta.theme = t; ui.activeResultId = null; saveState(); renderActiveTab(); showToast('已載入範例資料'); } });
     const inst = container.querySelector('#t-install-now');
     if (inst) inst.addEventListener('click', triggerPWAInstall);
   }
 
   // --------------------------------------------------------------------------
-  // 60-Second Grounding Breather
+  // 60s Breather
   // --------------------------------------------------------------------------
   const BREATH_PATTERNS = {
-    '4-4-6': [
-      { key: 'inhale', label: '緩慢吸氣', sec: 4 },
-      { key: 'hold', label: '輕柔停留', sec: 4 },
-      { key: 'exhale', label: '長長吐氣', sec: 6 }
-    ],
-    '4-4-4-4': [
-      { key: 'inhale', label: '鼻吸進氣', sec: 4 },
-      { key: 'hold', label: '穩定停留', sec: 4 },
-      { key: 'exhale', label: '緩緩吐氣', sec: 4 },
-      { key: 'hold', label: '靜止歸零', sec: 4 }
-    ],
-    '4-7-8': [
-      { key: 'inhale', label: '輕輕吸氣', sec: 4 },
-      { key: 'hold', label: '深度停留', sec: 7 },
-      { key: 'exhale', label: '徹底吐氣', sec: 8 }
-    ]
+    '4-4-6': [{ key: 'inhale', label: '緩慢吸氣', sec: 4 }, { key: 'hold', label: '輕柔停留', sec: 4 }, { key: 'exhale', label: '長長吐氣', sec: 6 }],
+    '4-4-4-4': [{ key: 'inhale', label: '鼻吸進氣', sec: 4 }, { key: 'hold', label: '穩定停留', sec: 4 }, { key: 'exhale', label: '緩緩吐氣', sec: 4 }, { key: 'hold', label: '靜止歸零', sec: 4 }],
+    '4-7-8': [{ key: 'inhale', label: '輕輕吸氣', sec: 4 }, { key: 'hold', label: '深度停留', sec: 7 }, { key: 'exhale', label: '徹底吐氣', sec: 8 }]
   };
-
   const BREATH_QUOTES = [
     '現在這一刻你是安全的，先不必急著回覆任何人。',
     '吐氣時把肩膀放下來，把不屬於你的緊張吐出去。',
     '情緒只是經過的浪，你的身體是穩穩的岸。',
     '你可以慢半拍回應，不需要在情緒最高點做決定。'
   ];
-
   let breathTimer = null;
   let breathState = { running: false, totalLeft: 60, phaseIdx: 0, phaseLeft: 4, quoteIdx: 0 };
 
   function stopBreather() {
-    if (breathTimer) {
-      clearInterval(breathTimer);
-      breathTimer = null;
-    }
+    if (breathTimer) { clearInterval(breathTimer); breathTimer = null; }
     breathState.running = false;
   }
 
@@ -2191,7 +2131,6 @@
     stopBreather();
     const pattern = BREATH_PATTERNS[ui.breatherMode];
     breathState = { running: false, totalLeft: 60, phaseIdx: 0, phaseLeft: pattern[0].sec, quoteIdx: 0 };
-
     container.innerHTML = `
       <div class="card breather-stage">
         <div class="segmented" style="width:100%;">
@@ -2199,100 +2138,36 @@
           <button type="button" class="seg-btn ${ui.breatherMode === '4-4-4-4' ? 'active' : ''}" data-bmode="4-4-4-4">4-4-4-4 箱式</button>
           <button type="button" class="seg-btn ${ui.breatherMode === '4-7-8' ? 'active' : ''}" data-bmode="4-7-8">4-7-8 放鬆</button>
         </div>
-        <div class="breather-orb-wrap">
-          <div class="breather-ring"></div>
-          <div class="breather-orb" id="br-orb">
-            <div class="breather-phase-label" id="br-phase-label">準備穩壓</div>
-            <div class="breather-phase-sec tabular" id="br-phase-sec">60s</div>
-          </div>
-        </div>
+        <div class="breather-orb-wrap"><div class="breather-ring"></div><div class="breather-orb" id="br-orb"><div class="breather-phase-label" id="br-phase-label">準備穩壓</div><div class="breather-phase-sec tabular" id="br-phase-sec">60s</div></div></div>
         <div class="breather-countdown tabular" id="br-total">剩餘 60 秒・拉長吐氣啟動副交感神經</div>
         <div class="breather-anchor-quote" id="br-quote">${BREATH_QUOTES[0]}</div>
-        <div class="row" style="width:100%;max-width:320px;">
-          <button type="button" class="btn btn-primary" style="flex:1;" id="br-toggle">開始 60 秒穩壓</button>
-          <button type="button" class="btn btn-outline" id="br-reset">重設</button>
-        </div>
-        <label class="check-row" style="font-size:12.5px;color:var(--text-secondary);">
-          <input type="checkbox" id="br-vibrate" ${ui.breatherVibrate ? 'checked' : ''}>
-          <span>換氣時輕微震動提醒（Android 支援）</span>
-        </label>
+        <div class="row" style="width:100%;max-width:320px;"><button type="button" class="btn btn-primary" style="flex:1;" id="br-toggle">開始 60 秒穩壓</button><button type="button" class="btn btn-outline" id="br-reset">重設</button></div>
+        <label class="check-row" style="font-size:12.5px;color:var(--text-secondary);"><input type="checkbox" id="br-vibrate" ${ui.breatherVibrate ? 'checked' : ''}><span>換氣時輕微震動提醒</span></label>
       </div>
     `;
-
-    const orb = container.querySelector('#br-orb');
-    const phaseLabel = container.querySelector('#br-phase-label');
-    const phaseSec = container.querySelector('#br-phase-sec');
-    const totalEl = container.querySelector('#br-total');
-    const quoteEl = container.querySelector('#br-quote');
-    const toggleBtn = container.querySelector('#br-toggle');
-
-    function updateVisual(isDone = false) {
-      if (isDone) {
-        orb.className = 'breather-orb';
-        phaseLabel.textContent = '穩壓完成';
-        phaseSec.textContent = '✓';
-        totalEl.textContent = '已完成 60 秒身體定錨';
-        quoteEl.textContent = '做得很好，你已經把自己帶回安全區了。';
-        toggleBtn.textContent = '再做一次 60 秒';
-        return;
-      }
+    const orb = container.querySelector('#br-orb'), phaseLabel = container.querySelector('#br-phase-label'), phaseSec = container.querySelector('#br-phase-sec'), totalEl = container.querySelector('#br-total'), quoteEl = container.querySelector('#br-quote'), toggleBtn = container.querySelector('#br-toggle');
+    const buzz = (ms) => { if (ui.breatherVibrate && navigator.vibrate) try { navigator.vibrate(ms); } catch (_) {} };
+    const updateVisual = (done = false) => {
+      if (done) { orb.className = 'breather-orb'; phaseLabel.textContent = '穩壓完成'; phaseSec.textContent = '✓'; totalEl.textContent = '已完成 60 秒身體定錨'; quoteEl.textContent = '做得很好，你已經把自己帶回安全區了。'; toggleBtn.textContent = '再做一次 60 秒'; return; }
       const p = BREATH_PATTERNS[ui.breatherMode][breathState.phaseIdx];
-      orb.className = `breather-orb phase-${p.key}`;
-      phaseLabel.textContent = p.label;
-      phaseSec.textContent = `${breathState.phaseLeft}`;
-      totalEl.textContent = `剩餘 ${breathState.totalLeft} 秒`;
-      quoteEl.textContent = BREATH_QUOTES[breathState.quoteIdx % BREATH_QUOTES.length];
-    }
-
-    function buzz(ms) {
-      if (ui.breatherVibrate && navigator.vibrate) {
-        try { navigator.vibrate(ms); } catch (_) {}
-      }
-    }
-
+      orb.className = `breather-orb phase-${p.key}`; phaseLabel.textContent = p.label; phaseSec.textContent = `${breathState.phaseLeft}`; totalEl.textContent = `剩餘 ${breathState.totalLeft} 秒`; quoteEl.textContent = BREATH_QUOTES[breathState.quoteIdx % BREATH_QUOTES.length];
+    };
     toggleBtn.addEventListener('click', () => {
-      if (breathState.running) {
-        stopBreather();
-        toggleBtn.textContent = '繼續呼吸';
-        return;
-      }
+      if (breathState.running) { stopBreather(); toggleBtn.textContent = '繼續呼吸'; return; }
       const steps = BREATH_PATTERNS[ui.breatherMode];
-      if (breathState.totalLeft <= 0) {
-        breathState = { running: true, totalLeft: 60, phaseIdx: 0, phaseLeft: steps[0].sec, quoteIdx: 0 };
-      } else {
-        breathState.running = true;
-      }
-      toggleBtn.textContent = '暫停';
-      buzz(25);
-      updateVisual(false);
-
+      if (breathState.totalLeft <= 0) breathState = { running: true, totalLeft: 60, phaseIdx: 0, phaseLeft: steps[0].sec, quoteIdx: 0 };
+      else breathState.running = true;
+      toggleBtn.textContent = '暫停'; buzz(25); updateVisual(false);
       breathTimer = setInterval(() => {
-        breathState.totalLeft -= 1;
-        breathState.phaseLeft -= 1;
-        if (breathState.totalLeft <= 0) {
-          stopBreather();
-          buzz([40, 60, 40]);
-          updateVisual(true);
-          return;
-        }
-        if (breathState.phaseLeft <= 0) {
-          breathState.phaseIdx = (breathState.phaseIdx + 1) % steps.length;
-          breathState.phaseLeft = steps[breathState.phaseIdx].sec;
-          if (breathState.phaseIdx === 0) breathState.quoteIdx += 1;
-          buzz(20);
-        }
+        breathState.totalLeft -= 1; breathState.phaseLeft -= 1;
+        if (breathState.totalLeft <= 0) { stopBreather(); buzz([40, 60, 40]); updateVisual(true); return; }
+        if (breathState.phaseLeft <= 0) { breathState.phaseIdx = (breathState.phaseIdx + 1) % steps.length; breathState.phaseLeft = steps[breathState.phaseIdx].sec; if (breathState.phaseIdx === 0) breathState.quoteIdx += 1; buzz(20); }
         updateVisual(false);
       }, 1000);
     });
-
     container.querySelector('#br-reset').addEventListener('click', () => renderBreatherUI(container));
     container.querySelector('#br-vibrate').addEventListener('change', (e) => (ui.breatherVibrate = e.target.checked));
-    container.querySelectorAll('[data-bmode]').forEach((b) =>
-      b.addEventListener('click', () => {
-        ui.breatherMode = b.dataset.bmode;
-        renderBreatherUI(container);
-      })
-    );
+    container.querySelectorAll('[data-bmode]').forEach((b) => b.addEventListener('click', () => { ui.breatherMode = b.dataset.bmode; renderBreatherUI(container); }));
   }
 
   function openBreatherSheet() {
@@ -2301,396 +2176,97 @@
   }
 
   // --------------------------------------------------------------------------
-  // Person Detail & Editors
+  // Person, Profile & Item Editors + AI Brief + Backup
   // --------------------------------------------------------------------------
   function openPersonDetailSheet(personId) {
     const person = state.people.find((p) => p.id === personId);
     if (!person) return;
     const dm = drainMeta(person.drain);
     const history = getPersonCombinedHistory(person);
-
-    openSheet(
-      `${person.name}（${person.relation || domainLabel(person.domain)}）`,
-      `
+    openSheet(`${person.name}（${person.relation || domainLabel(person.domain)}）`, `
       <div class="stack">
-        <div class="row-between">
-          <div class="row">
-            <span class="badge ${domainBadgeClass(person.domain)}">${domainLabel(person.domain)}</span>
-            <span class="badge ${dm.cls} tabular">消耗度 ${person.drain}/10</span>
-          </div>
-          <button type="button" class="btn btn-outline btn-sm" id="pd-btn-edit">編輯檔案</button>
-        </div>
-        <div class="drain-bar-track">
-          <div class="drain-bar-fill" style="width:${Number(person.drain) * 10}%;background:${dm.color};"></div>
-        </div>
-        ${person.pattern ? `<div class="kv-block"><div class="kv-label">常見互動模式</div><div>${esc(person.pattern)}</div></div>` : ''}
-        <div class="kv-block">
-          <div class="kv-label">我的界線原則</div>
-          ${
-            person.boundaries?.length
-              ? `<ul style="margin:4px 0 0 18px;padding:0;display:flex;flex-direction:column;gap:4px;">${person.boundaries.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>`
-              : `<div class="field-hint">尚未設定界線原則</div>`
-          }
-        </div>
-        <div class="row">
-          <button type="button" class="btn btn-tonal btn-sm" style="flex:1;" id="pd-btn-add-int">+ 新增互動紀錄</button>
-          <button type="button" class="btn btn-danger-tonal btn-sm" id="pd-btn-delete">刪除人物</button>
-        </div>
+        <div class="row-between"><div class="row"><span class="badge ${domainBadgeClass(person.domain)}">${domainLabel(person.domain)}</span><span class="badge ${dm.cls} tabular">消耗 ${person.drain}/10</span></div><button type="button" class="btn btn-outline btn-sm" id="pd-btn-edit">編輯</button></div>
+        <div class="drain-bar-track"><div class="drain-bar-fill" style="width:${Number(person.drain) * 10}%;background:${dm.color};"></div></div>
+        ${person.pattern ? `<div class="kv-block"><div class="kv-label">互動模式</div><div>${esc(person.pattern)}</div></div>` : ''}
+        <div class="kv-block"><div class="kv-label">我的界線原則</div>${person.boundaries?.length ? `<ul style="margin:4px 0 0 18px;padding:0;display:flex;flex-direction:column;gap:4px;">${person.boundaries.map((b) => `<li>${esc(b)}</li>`).join('')}</ul>` : `<div class="field-hint">尚未設定</div>`}</div>
+        <div class="row"><button type="button" class="btn btn-tonal btn-sm" style="flex:1;" id="pd-btn-add-int">+ 新增互動紀錄</button><button type="button" class="btn btn-danger-tonal btn-sm" id="pd-btn-delete">刪除</button></div>
         <div class="divider"></div>
-        <div>
-          <h3 class="section-title" style="margin-bottom:10px;">過往衝突與互動歷史 (${history.length})</h3>
-          ${
-            history.length
-              ? `<div class="timeline">
-                ${history
-                  .map(
-                    (h) => `
-                  <div class="timeline-item stack-xs">
-                    <div class="row-between">
-                      <span class="badge ${h.fromLab ? 'badge-work' : 'badge-calm'}">${esc(h.type)}</span>
-                      <span class="field-hint tabular">${formatDate(h.date)}・強度 ${h.drain}/10</span>
-                    </div>
-                    <div style="color:var(--text);">${esc(h.summary)}</div>
-                    ${h.reflection ? `<div class="field-hint" style="color:var(--primary-text);">${esc(h.reflection)}</div>` : ''}
-                  </div>
-                `
-                  )
-                  .join('')}
-              </div>`
-              : `<div class="field-hint">尚無互動歷史。</div>`
-          }
-        </div>
+        <div><h3 class="section-title" style="margin-bottom:10px;">過往歷史 (${history.length})</h3>${history.length ? `<div class="timeline">${history.map((h) => `<div class="timeline-item stack-xs"><div class="row-between"><span class="badge ${h.fromLab ? 'badge-work' : 'badge-calm'}">${esc(h.type)}</span><span class="field-hint tabular">${formatDate(h.date)}</span></div><div>${esc(h.summary)}</div></div>`).join('')}</div>` : `<div class="field-hint">尚無紀錄。</div>`}</div>
       </div>
-    `
-    );
-
+    `);
     const body = document.getElementById('sheet-body');
     body.querySelector('#pd-btn-edit').addEventListener('click', () => openPersonEditorSheet(person));
     body.querySelector('#pd-btn-add-int').addEventListener('click', () => openInteractionEditorSheet(person));
-    body.querySelector('#pd-btn-delete').addEventListener('click', () => {
-      if (!confirm(`確定刪除「${person.name}」的檔案嗎？`)) return;
-      state.people = state.people.filter((p) => p.id !== person.id);
-      saveState();
-      closeSheet();
-      renderActiveTab();
-      showToast('已刪除人物檔案');
-    });
+    body.querySelector('#pd-btn-delete').addEventListener('click', () => { if (confirm(`確定刪除「${person.name}」？`)) { state.people = state.people.filter((p) => p.id !== person.id); saveState(); closeSheet(); renderActiveTab(); } });
   }
 
   function openPersonEditorSheet(existing) {
     const isEdit = Boolean(existing);
-    const p = existing || { name: '', domain: 'family', relation: '', drain: 6, pattern: '', boundaries: [], notes: '' };
-    openSheet(
-      isEdit ? `編輯人物：${p.name}` : '新增人物',
-      `
+    const p = existing || { name: '', domain: 'family', relation: '', drain: 6, pattern: '', boundaries: [] };
+    openSheet(isEdit ? `編輯人物：${p.name}` : '新增人物', `
       <form id="person-form" class="stack-sm">
-        <div class="field">
-          <label class="field-label" for="pf-name">稱呼／姓名 *</label>
-          <input id="pf-name" class="input" required value="${esc(p.name)}" placeholder="例：媽媽、主管 Alex">
-        </div>
-        <div class="row">
-          <div class="field" style="flex:1;">
-            <label class="field-label" for="pf-domain">場域</label>
-            <select id="pf-domain" class="select">
-              <option value="family" ${p.domain === 'family' ? 'selected' : ''}>家庭</option>
-              <option value="work" ${p.domain === 'work' ? 'selected' : ''}>職場</option>
-              <option value="other" ${p.domain === 'other' ? 'selected' : ''}>其他</option>
-            </select>
-          </div>
-          <div class="field" style="flex:1;">
-            <label class="field-label" for="pf-relation">關係</label>
-            <input id="pf-relation" class="input" value="${esc(p.relation)}" placeholder="例：母親、主管">
-          </div>
-        </div>
-        <div class="field">
-          <label class="field-label" for="pf-drain"><span>消耗度</span><span class="badge badge-warn tabular" id="pf-drain-val">${p.drain}/10</span></label>
-          <input type="range" id="pf-drain" class="range-input" min="1" max="10" value="${p.drain}">
-        </div>
-        <div class="field">
-          <label class="field-label" for="pf-pattern">對方互動模式</label>
-          <textarea id="pf-pattern" class="textarea">${esc(p.pattern)}</textarea>
-        </div>
-        <div class="field">
-          <label class="field-label" for="pf-boundaries">我的界線原則（一行一條）</label>
-          <textarea id="pf-boundaries" class="textarea">${esc((p.boundaries || []).join('\n'))}</textarea>
-        </div>
-        <button type="submit" class="btn btn-primary btn-block">${isEdit ? '儲存修改' : '建立人物'}</button>
+        <div class="field"><label class="field-label" for="pf-name">稱呼 *</label><input id="pf-name" class="input" required value="${esc(p.name)}"></div>
+        <div class="row"><div class="field" style="flex:1;"><label class="field-label" for="pf-domain">場域</label><select id="pf-domain" class="select"><option value="family" ${p.domain === 'family' ? 'selected' : ''}>家庭</option><option value="work" ${p.domain === 'work' ? 'selected' : ''}>職場</option><option value="other" ${p.domain === 'other' ? 'selected' : ''}>其他</option></select></div><div class="field" style="flex:1;"><label class="field-label" for="pf-relation">關係</label><input id="pf-relation" class="input" value="${esc(p.relation)}"></div></div>
+        <div class="field"><label class="field-label" for="pf-drain"><span>消耗度</span><span class="badge badge-warn tabular" id="pf-dv">${p.drain}/10</span></label><input type="range" id="pf-drain" class="range-input" min="1" max="10" value="${p.drain}"></div>
+        <div class="field"><label class="field-label" for="pf-pattern">互動模式</label><textarea id="pf-pattern" class="textarea">${esc(p.pattern)}</textarea></div>
+        <div class="field"><label class="field-label" for="pf-boundaries">界線原則（一行一條）</label><textarea id="pf-boundaries" class="textarea">${esc((p.boundaries || []).join('\n'))}</textarea></div>
+        <button type="submit" class="btn btn-primary btn-block">儲存</button>
       </form>
-    `
-    );
-
-    const form = document.getElementById('person-form');
-    const dIn = form.querySelector('#pf-drain');
-    const dBadge = form.querySelector('#pf-drain-val');
-    dIn.addEventListener('input', () => (dBadge.textContent = `${dIn.value}/10`));
-    form.addEventListener('submit', (e) => {
+    `);
+    const f = document.getElementById('person-form'), dIn = f.querySelector('#pf-drain'), dv = f.querySelector('#pf-dv');
+    dIn.addEventListener('input', () => (dv.textContent = `${dIn.value}/10`));
+    f.addEventListener('submit', (e) => {
       e.preventDefault();
-      const name = form.querySelector('#pf-name').value.trim();
-      if (!name) return;
-      const boundaries = form.querySelector('#pf-boundaries').value.split('\n').map((s) => s.trim()).filter(Boolean);
-      if (isEdit) {
-        existing.name = name;
-        existing.domain = form.querySelector('#pf-domain').value;
-        existing.relation = form.querySelector('#pf-relation').value.trim();
-        existing.drain = Number(dIn.value);
-        existing.pattern = form.querySelector('#pf-pattern').value.trim();
-        existing.boundaries = boundaries;
-        saveState();
-        openPersonDetailSheet(existing.id);
-      } else {
-        state.people.unshift({
-          id: uid(),
-          name,
-          domain: form.querySelector('#pf-domain').value,
-          relation: form.querySelector('#pf-relation').value.trim(),
-          drain: Number(dIn.value),
-          pattern: form.querySelector('#pf-pattern').value.trim(),
-          boundaries,
-          notes: '',
-          interactions: []
-        });
-        saveState();
-        closeSheet();
-      }
+      const name = f.querySelector('#pf-name').value.trim();
+      const boundaries = f.querySelector('#pf-boundaries').value.split('\n').map((s) => s.trim()).filter(Boolean);
+      if (isEdit) { existing.name = name; existing.domain = f.querySelector('#pf-domain').value; existing.relation = f.querySelector('#pf-relation').value.trim(); existing.drain = Number(dIn.value); existing.pattern = f.querySelector('#pf-pattern').value.trim(); existing.boundaries = boundaries; saveState(); openPersonDetailSheet(existing.id); }
+      else { state.people.unshift({ id: uid(), name, domain: f.querySelector('#pf-domain').value, relation: f.querySelector('#pf-relation').value.trim(), drain: Number(dIn.value), pattern: f.querySelector('#pf-pattern').value.trim(), boundaries, notes: '', interactions: [] }); saveState(); closeSheet(); }
       renderActiveTab();
-      showToast('已儲存人物檔案');
     });
   }
 
   function openInteractionEditorSheet(person) {
-    openSheet(
-      `新增與「${person.name}」的互動`,
-      `
-      <form id="int-form" class="stack-sm">
-        <div class="row">
-          <div class="field" style="flex:1;"><label class="field-label" for="if-date">日期</label><input type="date" id="if-date" class="input" value="${todayInputValue()}"></div>
-          <div class="field" style="flex:1;"><label class="field-label" for="if-type">性質</label><select id="if-type" class="select"><option value="衝突">衝突</option><option value="消耗事件">消耗事件</option><option value="界線守住">界線守住</option></select></div>
-        </div>
-        <div class="field"><label class="field-label" for="if-summary">經過 *</label><textarea id="if-summary" class="textarea" required></textarea></div>
-        <div class="field"><label class="field-label" for="if-reflection">覺察／策略</label><textarea id="if-reflection" class="textarea" style="min-height:66px;"></textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存紀錄</button>
-      </form>
-    `
-    );
+    openSheet(`新增與「${person.name}」的互動`, `<form id="int-form" class="stack-sm"><div class="field"><label class="field-label" for="if-summary">發生經過 *</label><textarea id="if-summary" class="textarea" required></textarea></div><div class="field"><label class="field-label" for="if-reflection">覺察</label><textarea id="if-reflection" class="textarea" style="min-height:60px;"></textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`);
     document.getElementById('int-form').addEventListener('submit', (e) => {
       e.preventDefault();
-      const f = e.target;
       person.interactions = person.interactions || [];
-      person.interactions.unshift({
-        id: uid(),
-        date: new Date(f.querySelector('#if-date').value + 'T12:00:00').toISOString(),
-        type: f.querySelector('#if-type').value,
-        drain: person.drain || 6,
-        summary: f.querySelector('#if-summary').value.trim(),
-        reflection: f.querySelector('#if-reflection').value.trim()
-      });
-      saveState();
-      openPersonDetailSheet(person.id);
-      renderActiveTab();
-      showToast('已新增互動歷史');
+      person.interactions.unshift({ id: uid(), date: new Date().toISOString(), type: '互動紀錄', drain: person.drain || 6, summary: e.target.querySelector('#if-summary').value.trim(), reflection: e.target.querySelector('#if-reflection').value.trim() });
+      saveState(); openPersonDetailSheet(person.id); renderActiveTab();
     });
   }
 
   function openProfileEditor() {
     const p = state.profile;
-    openSheet(
-      '編輯我的性格與背景',
-      `
-      <form id="prof-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="pr-nick">稱呼</label><input id="pr-nick" class="input" value="${esc(p.nickname)}"></div>
-        <div class="field"><label class="field-label" for="pr-motto">定錨句</label><input id="pr-motto" class="input" value="${esc(p.motto)}"></div>
-        <div class="field"><label class="field-label" for="pr-traits">性格特質（頓號分隔）</label><input id="pr-traits" class="input" value="${esc((p.personalityTraits || []).join('、'))}"></div>
-        <div class="field"><label class="field-label" for="pr-needs">核心需求</label><textarea id="pr-needs" class="textarea" style="min-height:64px;">${esc(p.coreNeeds)}</textarea></div>
-        <div class="field"><label class="field-label" for="pr-fam">家庭背景</label><textarea id="pr-fam" class="textarea" style="min-height:64px;">${esc(p.familyContext)}</textarea></div>
-        <div class="field"><label class="field-label" for="pr-work">職場背景</label><textarea id="pr-work" class="textarea" style="min-height:64px;">${esc(p.workContext)}</textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存</button>
-      </form>
-    `
-    );
+    openSheet('編輯我的性格與背景', `<form id="prof-form" class="stack-sm"><div class="field"><label class="field-label" for="pr-nick">稱呼</label><input id="pr-nick" class="input" value="${esc(p.nickname)}"></div><div class="field"><label class="field-label" for="pr-motto">定錨句</label><input id="pr-motto" class="input" value="${esc(p.motto)}"></div><div class="field"><label class="field-label" for="pr-traits">性格特質（頓號分隔）</label><input id="pr-traits" class="input" value="${esc((p.personalityTraits || []).join('、'))}"></div><div class="field"><label class="field-label" for="pr-needs">核心需求</label><textarea id="pr-needs" class="textarea" style="min-height:60px;">${esc(p.coreNeeds)}</textarea></div><div class="field"><label class="field-label" for="pr-fam">家庭背景</label><textarea id="pr-fam" class="textarea" style="min-height:60px;">${esc(p.familyContext)}</textarea></div><div class="field"><label class="field-label" for="pr-work">職場背景</label><textarea id="pr-work" class="textarea" style="min-height:60px;">${esc(p.workContext)}</textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`);
     document.getElementById('prof-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = e.target;
+      e.preventDefault(); const f = e.target;
       state.profile.nickname = f.querySelector('#pr-nick').value.trim() || '我';
       state.profile.motto = f.querySelector('#pr-motto').value.trim();
       state.profile.personalityTraits = f.querySelector('#pr-traits').value.split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean);
       state.profile.coreNeeds = f.querySelector('#pr-needs').value.trim();
       state.profile.familyContext = f.querySelector('#pr-fam').value.trim();
       state.profile.workContext = f.querySelector('#pr-work').value.trim();
-      saveState();
-      closeSheet();
-      renderActiveTab();
-      showToast('已更新個人檔案');
+      saveState(); closeSheet(); renderActiveTab();
     });
   }
 
-  function openValueEditor() {
-    openSheet(
-      '新增核心價值觀',
-      `<form id="val-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="vf-title">價值觀 *</label><input id="vf-title" class="input" required></div>
-        <div class="field"><label class="field-label" for="vf-why">為什麼重要</label><textarea id="vf-why" class="textarea"></textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存</button>
-      </form>`
-    );
-    document.getElementById('val-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      state.values.unshift({ id: uid(), title: e.target.querySelector('#vf-title').value.trim(), why: e.target.querySelector('#vf-why').value.trim() });
-      saveState();
-      closeSheet();
-      renderActiveTab();
-    });
-  }
+  function openValueEditor() { openSheet('新增核心價值觀', `<form id="vf" class="stack-sm"><div class="field"><label class="field-label">價值觀 *</label><input id="v1" class="input" required></div><div class="field"><label class="field-label">為什麼重要</label><textarea id="v2" class="textarea"></textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`); document.getElementById('vf').addEventListener('submit', (e) => { e.preventDefault(); state.values.unshift({ id: uid(), title: document.getElementById('v1').value.trim(), why: document.getElementById('v2').value.trim() }); saveState(); closeSheet(); renderActiveTab(); }); }
+  function openTriggerEditor() { openSheet('新增情緒地雷', `<form id="tf" class="stack-sm"><div class="field"><label class="field-label">場域</label><select id="t0" class="select"><option value="family">家庭</option><option value="work">職場</option><option value="self">自我</option></select></div><div class="field"><label class="field-label">觸發情境 *</label><input id="t1" class="input" required></div><div class="field"><label class="field-label">提醒</label><textarea id="t2" class="textarea"></textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`); document.getElementById('tf').addEventListener('submit', (e) => { e.preventDefault(); state.triggers.unshift({ id: uid(), domain: document.getElementById('t0').value, title: document.getElementById('t1').value.trim(), reaction: '', anchor: document.getElementById('t2').value.trim() }); saveState(); closeSheet(); renderActiveTab(); }); }
+  function openPatternEditor() { openSheet('新增內耗模式', `<form id="pf" class="stack-sm"><div class="field"><label class="field-label">模式名稱 *</label><input id="p1" class="input" required></div><div class="field"><label class="field-label">中斷開關</label><textarea id="p2" class="textarea"></textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`); document.getElementById('pf').addEventListener('submit', (e) => { e.preventDefault(); state.patterns.unshift({ id: uid(), title: document.getElementById('p1').value.trim(), loop: '', breaker: document.getElementById('p2').value.trim() }); saveState(); closeSheet(); renderActiveTab(); }); }
+  function openNoteEditor() { openSheet('新增想法筆記', `<form id="nf" class="stack-sm"><div class="field"><label class="field-label">分類</label><select id="n0" class="select"><option value="self">自我</option><option value="family">家庭</option><option value="work">職場</option></select></div><div class="field"><label class="field-label">標題 *</label><input id="n1" class="input" required></div><div class="field"><label class="field-label">內容</label><textarea id="n2" class="textarea"></textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`); document.getElementById('nf').addEventListener('submit', (e) => { e.preventDefault(); state.notes.unshift({ id: uid(), domain: document.getElementById('n0').value, title: document.getElementById('n1').value.trim(), content: document.getElementById('n2').value.trim(), createdAt: new Date().toISOString() }); saveState(); closeSheet(); renderActiveTab(); }); }
+  function openScriptEditor() { openSheet('新增實戰話術', `<form id="sf" class="stack-sm"><div class="field"><label class="field-label">場域</label><select id="s0" class="select"><option value="family">家庭</option><option value="work">職場</option></select></div><div class="field"><label class="field-label">情境 *</label><input id="s1" class="input" required></div><div class="field"><label class="field-label">🌿 溫和版</label><textarea id="s2" class="textarea" style="min-height:58px;"></textarea></div><div class="field"><label class="field-label">⚓ 堅定版</label><textarea id="s3" class="textarea" style="min-height:58px;"></textarea></div><div class="field"><label class="field-label">🛡️ 果斷版</label><textarea id="s4" class="textarea" style="min-height:58px;"></textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`); document.getElementById('sf').addEventListener('submit', (e) => { e.preventDefault(); state.scripts.unshift({ id: uid(), domain: document.getElementById('s0').value, scenario: document.getElementById('s1').value.trim(), gentle: document.getElementById('s2').value.trim(), firm: document.getElementById('s3').value.trim(), decisive: document.getElementById('s4').value.trim(), favorite: true, custom: true }); saveState(); closeSheet(); renderActiveTab(); }); }
+  function openEvidenceEditor() { openSheet('新增力量證據', `<form id="ef" class="stack-sm"><div class="field"><label class="field-label">場域</label><select id="e0" class="select"><option value="work">職場</option><option value="family">家庭</option><option value="self">自我</option></select></div><div class="field"><label class="field-label">我做到的事 *</label><input id="e1" class="input" required></div><div class="field"><label class="field-label">細節</label><textarea id="e2" class="textarea"></textarea></div><button type="submit" class="btn btn-primary btn-block">儲存</button></form>`); document.getElementById('ef').addEventListener('submit', (e) => { e.preventDefault(); state.evidence.unshift({ id: uid(), date: new Date().toISOString(), domain: document.getElementById('e0').value, title: document.getElementById('e1').value.trim(), detail: document.getElementById('e2').value.trim(), pinned: true }); saveState(); closeSheet(); renderActiveTab(); }); }
+  function openMoodCheckinSheet(defaultScore = 5) { openSheet('紀錄此刻情緒強度', `<form id="mf" class="stack-sm"><div class="field"><label class="field-label">場域</label><select id="m0" class="select"><option value="family">家庭</option><option value="work">職場</option><option value="self">自我</option></select></div><div class="field"><label class="field-label"><span>強度</span><span class="badge badge-warn tabular" id="m1v">${defaultScore}/10</span></label><input type="range" id="m1" class="range-input" min="1" max="10" value="${defaultScore}"></div><div class="field"><label class="field-label">備註</label><input id="m2" class="input"></div><button type="submit" class="btn btn-primary btn-block">加入趨勢圖</button></form>`); const r = document.getElementById('m1'), rv = document.getElementById('m1v'); r.addEventListener('input', () => (rv.textContent = `${r.value}/10`)); document.getElementById('mf').addEventListener('submit', (e) => { e.preventDefault(); state.moods.push({ id: uid(), date: new Date().toISOString(), domain: document.getElementById('m0').value, score: Number(r.value), tag: '打卡', note: document.getElementById('m2').value.trim() || '情緒打卡', source: 'checkin' }); saveState(); closeSheet(); renderActiveTab(); }); }
 
-  function openTriggerEditor() {
-    openSheet(
-      '新增情緒地雷',
-      `<form id="trg-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="tf-domain">場域</label><select id="tf-domain" class="select"><option value="family">家庭</option><option value="work">職場</option><option value="self">自我</option></select></div>
-        <div class="field"><label class="field-label" for="tf-title">觸發情境 *</label><input id="tf-title" class="input" required></div>
-        <div class="field"><label class="field-label" for="tf-anchor">踩雷時的提醒</label><textarea id="tf-anchor" class="textarea"></textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存</button>
-      </form>`
-    );
-    document.getElementById('trg-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = e.target;
-      state.triggers.unshift({ id: uid(), domain: f.querySelector('#tf-domain').value, title: f.querySelector('#tf-title').value.trim(), reaction: '', anchor: f.querySelector('#tf-anchor').value.trim() });
-      saveState();
-      closeSheet();
-      renderActiveTab();
-    });
-  }
-
-  function openPatternEditor() {
-    openSheet(
-      '新增內耗模式',
-      `<form id="pat-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="pt-title">模式名稱 *</label><input id="pt-title" class="input" required></div>
-        <div class="field"><label class="field-label" for="pt-breaker">中斷開關</label><textarea id="pt-breaker" class="textarea"></textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存</button>
-      </form>`
-    );
-    document.getElementById('pat-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = e.target;
-      state.patterns.unshift({ id: uid(), title: f.querySelector('#pt-title').value.trim(), loop: '', breaker: f.querySelector('#pt-breaker').value.trim() });
-      saveState();
-      closeSheet();
-      renderActiveTab();
-    });
-  }
-
-  function openNoteEditor() {
-    openSheet(
-      '新增想法筆記',
-      `<form id="note-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="nf-domain">分類</label><select id="nf-domain" class="select"><option value="self">自我</option><option value="family">家庭</option><option value="work">職場</option></select></div>
-        <div class="field"><label class="field-label" for="nf-title">標題 *</label><input id="nf-title" class="input" required></div>
-        <div class="field"><label class="field-label" for="nf-content">內容</label><textarea id="nf-content" class="textarea" style="min-height:100px;"></textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存</button>
-      </form>`
-    );
-    document.getElementById('note-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = e.target;
-      state.notes.unshift({ id: uid(), domain: f.querySelector('#nf-domain').value, title: f.querySelector('#nf-title').value.trim(), content: f.querySelector('#nf-content').value.trim(), createdAt: new Date().toISOString() });
-      saveState();
-      closeSheet();
-      renderActiveTab();
-    });
-  }
-
-  function openScriptEditor() {
-    openSheet(
-      '新增實戰話術',
-      `<form id="script-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="sf-domain">場域</label><select id="sf-domain" class="select"><option value="family">家庭</option><option value="work">職場</option></select></div>
-        <div class="field"><label class="field-label" for="sf-scenario">情境標題 *</label><input id="sf-scenario" class="input" required></div>
-        <div class="field"><label class="field-label" for="sf-gentle">🌿 溫和版</label><textarea id="sf-gentle" class="textarea" style="min-height:60px;"></textarea></div>
-        <div class="field"><label class="field-label" for="sf-firm">⚓ 堅定版</label><textarea id="sf-firm" class="textarea" style="min-height:60px;"></textarea></div>
-        <div class="field"><label class="field-label" for="sf-decisive">🛡️ 果斷版</label><textarea id="sf-decisive" class="textarea" style="min-height:60px;"></textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存話術</button>
-      </form>`
-    );
-    document.getElementById('script-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = e.target;
-      state.scripts.unshift({
-        id: uid(),
-        domain: f.querySelector('#sf-domain').value,
-        scenario: f.querySelector('#sf-scenario').value.trim(),
-        gentle: f.querySelector('#sf-gentle').value.trim(),
-        firm: f.querySelector('#sf-firm').value.trim(),
-        decisive: f.querySelector('#sf-decisive').value.trim(),
-        favorite: true,
-        custom: true
-      });
-      saveState();
-      closeSheet();
-      renderActiveTab();
-      showToast('已新增實戰話術');
-    });
-  }
-
-  function openEvidenceEditor() {
-    openSheet(
-      '新增力量證據',
-      `<form id="ev-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="ef-domain">場域</label><select id="ef-domain" class="select"><option value="work">職場</option><option value="family">家庭</option><option value="self">自我</option></select></div>
-        <div class="field"><label class="field-label" for="ef-title">我做到的事 *</label><input id="ef-title" class="input" required></div>
-        <div class="field"><label class="field-label" for="ef-detail">細節</label><textarea id="ef-detail" class="textarea"></textarea></div>
-        <button type="submit" class="btn btn-primary btn-block">儲存力量證據</button>
-      </form>`
-    );
-    document.getElementById('ev-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const f = e.target;
-      state.evidence.unshift({ id: uid(), date: new Date().toISOString(), domain: f.querySelector('#ef-domain').value, title: f.querySelector('#ef-title').value.trim(), detail: f.querySelector('#ef-detail').value.trim(), pinned: true });
-      saveState();
-      closeSheet();
-      renderActiveTab();
-      showToast('已存入力量證據庫');
-    });
-  }
-
-  function openMoodCheckinSheet(defaultScore = 5) {
-    const tone = moodTone(defaultScore);
-    openSheet(
-      '紀錄此刻情緒強度',
-      `<form id="mood-form" class="stack-sm">
-        <div class="field"><label class="field-label" for="mf-domain">場域</label><select id="mf-domain" class="select"><option value="family">家庭</option><option value="work">職場</option><option value="self">自我</option></select></div>
-        <div class="field"><label class="field-label" for="mf-score"><span>強度</span><span class="badge ${tone.cls} tabular" id="mf-sb">${defaultScore}/10</span></label><input type="range" id="mf-score" class="range-input" min="1" max="10" value="${defaultScore}"></div>
-        <div class="field"><label class="field-label" for="mf-note">一句話備註</label><input id="mf-note" class="input" placeholder="此刻的感覺…"></div>
-        <button type="submit" class="btn btn-primary btn-block">加入趨勢圖</button>
-      </form>`
-    );
-    const f = document.getElementById('mood-form');
-    const sc = f.querySelector('#mf-score');
-    const sb = f.querySelector('#mf-sb');
-    sc.addEventListener('input', () => (sb.textContent = `${sc.value}/10`));
-    f.addEventListener('submit', (e) => {
-      e.preventDefault();
-      state.moods.push({ id: uid(), date: new Date().toISOString(), domain: f.querySelector('#mf-domain').value, score: Number(sc.value), tag: '打卡', note: f.querySelector('#mf-note').value.trim() || '情緒打卡', source: 'checkin' });
-      saveState();
-      closeSheet();
-      renderActiveTab();
-      showToast('已更新趨勢圖');
-    });
-  }
-
-  // --------------------------------------------------------------------------
-  // AI Memory Briefing & Backup/Restore
-  // --------------------------------------------------------------------------
   function generateAIBriefing(opts = {}) {
     const cfg = { profile: true, triggers: true, people: true, conflicts: true, notes: true, evidence: true, currentIncident: null, ...opts };
     const lines = ['# 心錨 InnerAnchor｜個人與人物記憶簡報'];
-    lines.push(`> 匯出日期：${formatDate(new Date().toISOString())}（請依以上長期脈絡協助我梳理家庭與職場心理議題：優先課題分離、保護界線、語氣同理務實。）\n`);
-
+    lines.push(`> 匯出日期：${formatDate(new Date().toISOString())}（請以資深心理師視角，針對我的具體事件深度思考回覆，不給官方套話。）\n`);
     if (cfg.profile) {
       const p = state.profile;
       lines.push('## 一、我的性格、需求與價值觀');
       lines.push(`- 稱呼：${p.nickname || '我'}`);
-      if (p.personalityTraits?.length) lines.push(`- 性格特質：${p.personalityTraits.join('、')}`);
+      if (p.personalityTraits?.length) lines.push(`- 性格：${p.personalityTraits.join('、')}`);
       if (p.coreNeeds) lines.push(`- 核心需求：${p.coreNeeds}`);
       if (p.familyContext) lines.push(`- 家庭背景：${p.familyContext}`);
       if (p.workContext) lines.push(`- 職場背景：${p.workContext}`);
@@ -2699,8 +2275,8 @@
     }
     if (cfg.triggers && (state.triggers.length || state.patterns.length)) {
       lines.push('## 二、情緒地雷與內耗模式');
-      state.triggers.forEach((t) => lines.push(`- [地雷・${domainLabel(t.domain)}] ${t.title}${t.anchor ? `（有效提醒：${t.anchor}）` : ''}`));
-      state.patterns.forEach((pt) => lines.push(`- [內耗] ${pt.title}${pt.breaker ? `（中斷開關：${pt.breaker}）` : ''}`));
+      state.triggers.forEach((t) => lines.push(`- [地雷] ${t.title}${t.anchor ? `（提醒：${t.anchor}）` : ''}`));
+      state.patterns.forEach((pt) => lines.push(`- [內耗] ${pt.title}${pt.breaker ? `（中斷：${pt.breaker}）` : ''}`));
       lines.push('');
     }
     if (cfg.people && state.people.length) {
@@ -2713,150 +2289,62 @@
       lines.push('');
     }
     if (cfg.conflicts && state.conflicts.length) {
-      lines.push('## 四、近期事件紀錄');
-      state.conflicts.slice(0, 4).forEach((c) => {
-        lines.push(`- ${formatDate(c.date)} [${domainLabel(c.domain)}${c.personName ? '・' + c.personName : ''}] ${c.fact}`);
-      });
-      lines.push('');
-    }
-    if (cfg.notes && state.notes.length) {
-      lines.push('## 五、想法筆記');
-      state.notes.slice(0, 4).forEach((n) => lines.push(`- ${n.title}：${n.content}`));
-      lines.push('');
-    }
-    if (cfg.evidence && state.evidence.length) {
-      lines.push('## 六、力量證據');
-      state.evidence.slice(0, 3).forEach((e) => lines.push(`- ${e.title}：${e.detail}`));
+      lines.push('## 四、近期事件');
+      state.conflicts.slice(0, 4).forEach((c) => lines.push(`- ${formatDate(c.date)} [${domainLabel(c.domain)}] ${c.fact}`));
       lines.push('');
     }
     if (cfg.currentIncident) {
-      lines.push('---');
-      lines.push('## 我現在剛發生的事（請直接針對這件事幫我深入分析與給回覆建議）：');
+      lines.push('---\n## 我剛剛發生的事（請以心理師視角針對這件事細節深度回應我）：');
       lines.push(cfg.currentIncident.fact);
     } else {
-      lines.push('---\n接下來我想跟你討論目前的狀況，請先簡短確認已讀懂脈絡：');
+      lines.push('---\n請先簡短確認已讀懂我的脈絡，我想跟你聊聊現在的狀況：');
     }
     return lines.join('\n');
   }
 
   function openAIBriefSheet() {
-    const opts = { profile: true, triggers: true, people: true, conflicts: true, notes: true, evidence: true };
-    openSheet(
-      '複製個人與人物記憶簡報給 AI',
-      `
-      <div class="stack-sm">
-        <div class="row-wrap" style="gap:4px;">
-          ${[['profile', '性格價值觀'], ['triggers', '地雷內耗'], ['people', '人物界線'], ['conflicts', '近期事件'], ['notes', '想法筆記'], ['evidence', '力量證據']]
-            .map(([k, lbl]) => `<label class="check-row" style="padding:4px 8px;"><input type="checkbox" data-brief-opt="${k}" checked><span>${lbl}</span></label>`)
-            .join('')}
-        </div>
-        <pre class="brief-preview" id="brief-preview-box"></pre>
-        <button type="button" class="btn btn-primary btn-block" id="btn-do-copy-brief">一鍵複製記憶簡報</button>
-      </div>
-    `
-    );
-    const body = document.getElementById('sheet-body');
-    const preview = body.querySelector('#brief-preview-box');
-    const refresh = () => (preview.textContent = generateAIBriefing(opts));
-    refresh();
-    body.querySelectorAll('[data-brief-opt]').forEach((cb) =>
-      cb.addEventListener('change', () => {
-        opts[cb.dataset.briefOpt] = cb.checked;
-        refresh();
-      })
-    );
-    body.querySelector('#btn-do-copy-brief').addEventListener('click', () => copyText(preview.textContent, '已複製記憶簡報！'));
+    openSheet('複製記憶簡報給外部 AI', `<div class="stack-sm"><pre class="brief-preview" id="bp"></pre><button type="button" class="btn btn-primary btn-block" id="bpc">一鍵複製記憶簡報</button></div>`);
+    const text = generateAIBriefing();
+    document.getElementById('bp').textContent = text;
+    document.getElementById('bpc').addEventListener('click', () => copyText(text, '已複製記憶簡報！'));
   }
 
   function exportJSONBackup() {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = `inner-anchor-backup-${todayInputValue()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    a.href = url; a.download = `inner-anchor-backup-${todayInputValue()}.json`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast('已下載 JSON 備份檔');
+    showToast('已下載 JSON 備份（不含 API Key）');
   }
 
-  function triggerJSONImport() {
-    const inp = document.getElementById('json-import-input');
-    inp.value = '';
-    inp.click();
-  }
-
+  function triggerJSONImport() { const inp = document.getElementById('json-import-input'); inp.value = ''; inp.click(); }
   function handleJSONFileSelected(file) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        if (!parsed || !parsed.profile || !Array.isArray(parsed.people)) {
-          return showToast('這不是有效的心錨備份檔');
-        }
-        if (!confirm('還原備份將覆蓋目前資料，確定繼續嗎？')) return;
+        if (!parsed?.profile || !Array.isArray(parsed.people)) return showToast('無效的心錨備份檔');
+        if (!confirm('還原將會覆蓋目前資料，確定繼續嗎？')) return;
         const base = createEmptyRealState(true, parsed.meta?.theme || state.meta.theme);
-        state = {
-          meta: { ...base.meta, ...(parsed.meta || {}) },
-          profile: { ...base.profile, ...(parsed.profile || {}) },
-          values: Array.isArray(parsed.values) ? parsed.values : [],
-          triggers: Array.isArray(parsed.triggers) ? parsed.triggers : [],
-          patterns: Array.isArray(parsed.patterns) ? parsed.patterns : [],
-          notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-          people: Array.isArray(parsed.people) ? parsed.people : [],
-          conflicts: Array.isArray(parsed.conflicts) ? parsed.conflicts : [],
-          moods: Array.isArray(parsed.moods) ? parsed.moods : [],
-          evidence: Array.isArray(parsed.evidence) ? parsed.evidence : [],
-          scripts: Array.isArray(parsed.scripts) ? parsed.scripts : createStarterScripts()
-        };
-        ui.activeResultId = null;
-        saveState();
-        applyTheme(state.meta.theme);
-        closeSheet();
-        renderActiveTab();
-        showToast('已成功還原 JSON 備份！');
-      } catch (_) {
-        showToast('JSON 格式錯誤，無法讀取');
-      }
+        state = { meta: { ...base.meta, ...(parsed.meta || {}) }, profile: { ...base.profile, ...(parsed.profile || {}) }, values: parsed.values || [], triggers: parsed.triggers || [], patterns: parsed.patterns || [], notes: parsed.notes || [], people: parsed.people || [], conflicts: parsed.conflicts || [], moods: parsed.moods || [], evidence: parsed.evidence || [], scripts: parsed.scripts || createStarterScripts() };
+        ui.activeResultId = null; saveState(); applyTheme(state.meta.theme); closeSheet(); renderActiveTab(); showToast('已還原 JSON 備份');
+      } catch (_) { showToast('檔案格式錯誤'); }
     };
     reader.readAsText(file, 'utf-8');
   }
 
   function openClearDemoSheet() {
-    openSheet(
-      '清空範例資料，切換真實檔案',
-      `
-      <div class="stack-sm">
-        <p class="memory-item-body">這會清除預設的範例人物、事件紀錄、趨勢點與筆記，讓你可以從乾淨的真實檔案開始使用。</p>
-        <label class="check-row" style="background:var(--bg-subtle);border-radius:var(--radius-sm);padding:10px 12px;">
-          <input type="checkbox" id="chk-keep-scripts" checked>
-          <span><strong>保留「實戰話術庫」內建 8 組範本</strong>（推薦）</span>
-        </label>
-        <div class="row">
-          <button type="button" class="btn btn-outline" style="flex:1;" id="btn-cancel-clr">先不用</button>
-          <button type="button" class="btn btn-primary" style="flex:1;" id="btn-confirm-clr">確認清空</button>
-        </div>
-      </div>
-    `
-    );
-    document.getElementById('btn-cancel-clr').addEventListener('click', closeSheet);
-    document.getElementById('btn-confirm-clr').addEventListener('click', () => {
-      const keepScripts = document.getElementById('chk-keep-scripts').checked;
-      state = createEmptyRealState(keepScripts, state.meta.theme);
-      ui.activeResultId = null;
-      ui.selectedMoodId = null;
-      saveState();
-      closeSheet();
-      renderActiveTab();
-      showToast('已切換為你的真實檔案！');
+    openSheet('清空範例資料，切換真實檔案', `<div class="stack-sm"><p class="memory-item-body">這會清除預設範例資料，讓你從乾淨的真實檔案開始（你的 AI API Key 會保留）。</p><label class="check-row" style="background:var(--bg-subtle);border-radius:var(--radius-sm);padding:10px 12px;"><input type="checkbox" id="chk-ks" checked><span>保留「實戰話術庫」8 組範本</span></label><div class="row"><button type="button" class="btn btn-outline" style="flex:1;" id="c-no">取消</button><button type="button" class="btn btn-primary" style="flex:1;" id="c-yes">確認清空</button></div></div>`);
+    document.getElementById('c-no').addEventListener('click', closeSheet);
+    document.getElementById('c-yes').addEventListener('click', () => {
+      state = createEmptyRealState(document.getElementById('chk-ks').checked, state.meta.theme);
+      ui.activeResultId = null; ui.selectedMoodId = null; saveState(); closeSheet(); renderActiveTab(); showToast('已切換為你的真實檔案！');
     });
   }
 
-  // --------------------------------------------------------------------------
-  // Sheet & PWA
-  // --------------------------------------------------------------------------
   function openSheet(title, html) {
     stopBreather();
     document.getElementById('sheet-title').textContent = title;
@@ -2877,73 +2365,33 @@
     const res = await ui.deferredInstallPrompt.userChoice;
     ui.deferredInstallPrompt = null;
     document.getElementById('install-banner').classList.add('hidden');
-    if (res && res.outcome === 'accepted') showToast('正在安裝心錨到主畫面！');
+    if (res?.outcome === 'accepted') showToast('正在安裝心錨到主畫面！');
   }
 
   function initPWA() {
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
-    }
+    if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
     window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      ui.deferredInstallPrompt = e;
-      if (sessionStorage.getItem(INSTALL_DISMISS_KEY) !== '1') {
-        document.getElementById('install-banner').classList.remove('hidden');
-      }
+      e.preventDefault(); ui.deferredInstallPrompt = e;
+      if (sessionStorage.getItem(INSTALL_DISMISS_KEY) !== '1') document.getElementById('install-banner').classList.remove('hidden');
     });
-    window.addEventListener('appinstalled', () => {
-      ui.deferredInstallPrompt = null;
-      document.getElementById('install-banner').classList.add('hidden');
-      showToast('已成功安裝「心錨 InnerAnchor」！');
-    });
-  }
-
-  function handleRouteHash() {
-    const h = window.location.hash;
-    if (h === '#breathe') {
-      openBreatherSheet();
-      history.replaceState(null, '', window.location.pathname);
-    } else if (h === '#brief') {
-      openAIBriefSheet();
-      history.replaceState(null, '', window.location.pathname);
-    }
+    window.addEventListener('appinstalled', () => { ui.deferredInstallPrompt = null; document.getElementById('install-banner').classList.add('hidden'); showToast('已安裝「心錨 InnerAnchor」！'); });
   }
 
   function init() {
     applyTheme(state.meta.theme || 'auto');
     updateChromeStatus();
-
-    document.querySelectorAll('.nav-item').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        stopBreather();
-        switchTab(btn.dataset.tab);
-      });
-    });
-
+    document.querySelectorAll('.nav-item').forEach((btn) => btn.addEventListener('click', () => { stopBreather(); switchTab(btn.dataset.tab); }));
     document.getElementById('btn-quick-breathe').addEventListener('click', openBreatherSheet);
     document.getElementById('btn-quick-brief').addEventListener('click', openAIBriefSheet);
     document.getElementById('btn-install-pwa').addEventListener('click', triggerPWAInstall);
-    document.getElementById('btn-dismiss-install').addEventListener('click', () => {
-      sessionStorage.setItem(INSTALL_DISMISS_KEY, '1');
-      document.getElementById('install-banner').classList.add('hidden');
-    });
+    document.getElementById('btn-dismiss-install').addEventListener('click', () => { sessionStorage.setItem(INSTALL_DISMISS_KEY, '1'); document.getElementById('install-banner').classList.add('hidden'); });
     document.getElementById('btn-banner-clear-demo').addEventListener('click', openClearDemoSheet);
-
     document.getElementById('btn-close-sheet').addEventListener('click', closeSheet);
-    document.getElementById('sheet-backdrop').addEventListener('click', (e) => {
-      if (e.target.id === 'sheet-backdrop') closeSheet();
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !document.getElementById('sheet-backdrop').classList.contains('hidden')) closeSheet();
-    });
+    document.getElementById('sheet-backdrop').addEventListener('click', (e) => { if (e.target.id === 'sheet-backdrop') closeSheet(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !document.getElementById('sheet-backdrop').classList.contains('hidden')) closeSheet(); });
     document.getElementById('json-import-input').addEventListener('change', (e) => handleJSONFileSelected(e.target.files?.[0]));
-
     initPWA();
     renderActiveTab();
-    handleRouteHash();
-    window.addEventListener('hashchange', handleRouteHash);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

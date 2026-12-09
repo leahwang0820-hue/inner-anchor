@@ -1,4 +1,4 @@
-const CACHE_NAME = 'inner-anchor-v2.0.0';
+const CACHE_NAME = 'inner-anchor-v3.0.0';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
