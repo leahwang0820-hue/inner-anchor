@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>心錨 InnerAnchor — 家庭與職場心理穩壓・界線・記憶庫</title>
+  <meta name="description" content="專屬你的家庭與職場心理穩定、衝突拆解、人物界線、情緒趨勢與個人記憶庫本機優先 Android PWA。">
+  <meta name="theme-color" content="#F5F3EE" id="meta-theme-color">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="心錨">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Android Material 3 Top App Bar -->
+    <header class="top-bar" role="banner">
+      <div class="top-bar-left">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" width="28" height="28" fill="none">
+            <rect width="36" height="36" rx="10" fill="var(--primary)"/>
+            <circle cx="18" cy="10.5" r="3" stroke="#F6F3EB" stroke-width="2"/>
+            <circle cx="18" cy="10.5" r="1.2" fill="#E09879"/>
+            <path d="M18 13.5V27M13 17H23M10.5 22.2A8 7.5 0 0 0 25.5 22.2" stroke="#F6F3EB" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1 class="brand-title">心錨 <span class="brand-en">InnerAnchor</span></h1>
+          <span class="brand-sub" id="header-status-sub">本機私密儲存・離線可用</span>
+        </div>
+      </div>
+      <div class="top-bar-actions">
+        <button type="button" class="icon-btn" id="btn-quick-breathe" aria-label="60 秒穩壓呼吸" title="60 秒穩壓呼吸">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8"/>
+            <circle cx="12" cy="12" r="3.5"/>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="btn-quick-brief" aria-label="複製 AI 記憶簡報" title="一鍵複製 AI 記憶簡報">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="11" height="11" rx="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="btn-open-settings" aria-label="設定與資料備份" title="主題・備份・設定">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- PWA Install Banner (beforeinstallprompt) -->
+    <div class="banner install-banner hidden" id="install-banner" role="region" aria-label="安裝應用程式提示">
+      <div class="banner-body">
+        <div class="banner-title">安裝「心錨」到 Android 主畫面</div>
+        <div class="banner-desc">全螢幕原生體驗，無網路時也能立即穩壓與查閱話術</div>
+      </div>
+      <div class="banner-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-install-pwa">立即安裝</button>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-dismiss-install" aria-label="稍後再說">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Demo Mode Banner -->
+    <div class="banner demo-banner hidden" id="demo-banner" role="region" aria-label="範例模式提示">
+      <div class="banner-body">
+        <div class="banner-title">目前為範例體驗檔案</div>
+        <div class="banner-desc">先逛逛功能，準備好就能一鍵清空並建立你的真實檔案</div>
+      </div>
+      <div class="banner-actions">
+        <button type="button" class="btn btn-tonal btn-sm" id="btn-banner-clear-demo">清空範例</button>
+      </div>
+    </div>
+
+    <!-- Main Scrollable Viewport -->
+    <main class="main-content" id="main-content">
+      <!-- VIEW 1: HOME -->
+      <section class="view active" id="view-home" aria-label="首頁">
+        <div id="home-container"></div>
+      </section>
+
+      <!-- VIEW 2: CONFLICT LAB -->
+      <section class="view" id="view-lab" aria-label="衝突拆解室">
+        <div id="lab-container"></div>
+      </section>
+
+      <!-- VIEW 3: PEOPLE MAP -->
+      <section class="view" id="view-people" aria-label="人物圖譜">
+        <div id="people-container"></div>
+      </section>
+
+      <!-- VIEW 4: VAULT & TOOLS (Scripts / Strength Evidence / 60s Breather) -->
+      <section class="view" id="view-vault" aria-label="穩心工具庫">
+        <div id="vault-container"></div>
+      </section>
+
+      <!-- VIEW 5: ME (Personal Memory) -->
+      <section class="view" id="view-me" aria-label="我的記憶檔案">
+        <div id="me-container"></div>
+      </section>
+    </main>
+
+    <!-- Android Material 3 Bottom Navigation Bar -->
+    <nav class="bottom-nav" role="navigation" aria-label="主要導覽">
+      <button type="button" class="nav-item active" data-tab="home" aria-current="page">
+        <span class="nav-pill">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z"/>
+          </svg>
+        </span>
+        <span class="nav-label">首頁</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="lab">
+        <span class="nav-pill">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v18M4 9l8-4 8 4M4 15l8 4 8-4"/>
+          </svg>
+        </span>
+        <span class="nav-label">拆解室</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="people">
+        <span class="nav-pill">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+            <circle cx="9" cy="7" r="4"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+            <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+        </span>
+        <span class="nav-label">人物</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="vault">
+        <span class="nav-pill">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9.5 12 1.8 1.8 3.5-3.8"/>
+          </svg>
+        </span>
+        <span class="nav-label">工具庫</span>
+      </button>
+
+      <button type="button" class="nav-item" data-tab="me">
+        <span class="nav-pill">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/>
+          </svg>
+        </span>
+        <span class="nav-label">我</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal / Bottom Sheet Overlay -->
+  <div class="sheet-backdrop hidden" id="sheet-backdrop" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="sheet-panel" id="sheet-panel">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-header">
+        <h2 class="sheet-title" id="sheet-title">標題</h2>
+        <button type="button" class="icon-btn icon-btn-sm" id="btn-close-sheet" aria-label="關閉視窗">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="sheet-body" id="sheet-body"></div>
+    </div>
+  </div>
+
+  <!-- Hidden File Input for JSON Restore -->
+  <input type="file" id="json-import-input" accept=".json,application/json" class="sr-only">
+
+  <!-- Toast Feedback -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
