@@ -120,21 +120,23 @@
         return {
           provider: 'gemini',
           apiKey: '',
-          model: 'gemini-2.5-flash',
+          model: 'gemini-3.5-flash-lite',
           baseUrl: 'https://api.openai.com/v1',
           geminiHost: 'studio'
         };
       }
       const parsed = JSON.parse(raw);
+      const rawModel = String(parsed.model || '').trim();
+      const defaultModel = parsed.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3.5-flash-lite';
       return {
         provider: parsed.provider === 'openai' ? 'openai' : 'gemini',
         apiKey: String(parsed.apiKey || '').trim(),
-        model: String(parsed.model || (parsed.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash')).trim(),
+        model: !rawModel || (!parsed.apiKey && rawModel === 'gemini-2.5-flash') ? defaultModel : rawModel,
         baseUrl: String(parsed.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
         geminiHost: parsed.geminiHost === 'vertex' ? 'vertex' : 'studio'
       };
     } catch (_) {
-      return { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash', baseUrl: 'https://api.openai.com/v1', geminiHost: 'studio' };
+      return { provider: 'gemini', apiKey: '', model: 'gemini-3.5-flash-lite', baseUrl: 'https://api.openai.com/v1', geminiHost: 'studio' };
     }
   }
 
@@ -144,7 +146,7 @@
     aiConfig = {
       provider: next.provider === 'openai' ? 'openai' : 'gemini',
       apiKey: String(next.apiKey || '').trim(),
-      model: String(next.model || '').trim() || (next.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash'),
+      model: String(next.model || '').trim() || (next.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-3.5-flash-lite'),
       baseUrl: String(next.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
       geminiHost: next.geminiHost === 'vertex' ? 'vertex' : 'studio'
     };
@@ -667,6 +669,16 @@ ${memory}`;
         if (fallback.res.ok) {
           saveAIConfig({ ...aiConfig, geminiHost: altHost });
           attempt = fallback;
+        }
+      }
+
+      // If Google deprecates a model and recommends a replacement (e.g. models/gemini-3.5-flash-lite), auto-switch and retry once
+      if (!attempt.res.ok) {
+        const rawErr = String(attempt.data?.error?.message || '');
+        const suggestedMatch = rawErr.match(/use\s+models\/([a-zA-Z0-9._-]+)/i);
+        if (suggestedMatch && suggestedMatch[1] && suggestedMatch[1] !== aiConfig.model) {
+          saveAIConfig({ ...aiConfig, model: suggestedMatch[1] });
+          attempt = await postGemini(aiConfig.geminiHost === 'vertex' ? 'vertex' : 'studio');
         }
       }
 
@@ -1629,10 +1641,10 @@ ${memory}`;
 
         <div class="field">
           <label class="field-label" for="ai-model">模型名稱</label>
-          <input id="ai-model" class="input" value="${esc(aiConfig.model)}" placeholder="gemini-2.5-flash">
+          <input id="ai-model" class="input" value="${esc(aiConfig.model)}" placeholder="gemini-3.5-flash-lite">
           <div class="template-pills" id="model-presets">
-            <button type="button" class="template-pill" data-pick-model="gemini-2.5-flash">gemini-2.5-flash（推薦免費）</button>
-            <button type="button" class="template-pill" data-pick-model="gemini-2.5-pro">gemini-2.5-pro（更深入）</button>
+            <button type="button" class="template-pill" data-pick-model="gemini-3.5-flash-lite">gemini-3.5-flash-lite（推薦免費）</button>
+            <button type="button" class="template-pill" data-pick-model="gemini-3.5-flash">gemini-3.5-flash</button>
           </div>
         </div>
 
@@ -1665,7 +1677,7 @@ ${memory}`;
       provSel.value = prov;
       gemGuide.classList.toggle('hidden', !isGem);
       baseWrap.classList.toggle('hidden', isGem);
-      if (isGem && !modelIn.value.toLowerCase().includes('gemini')) modelIn.value = 'gemini-2.5-flash';
+      if (isGem && !modelIn.value.toLowerCase().includes('gemini')) modelIn.value = 'gemini-3.5-flash-lite';
       if (!isGem && modelIn.value.toLowerCase().includes('gemini')) modelIn.value = 'gpt-4o-mini';
     };
 
