@@ -813,16 +813,14 @@ ${memory}`;
 
   async function sendFollowUpToAI(record, userReply) {
     record.chat = record.chat || [];
-    record.chat.push({ role: 'user', content: userReply, date: new Date().toISOString() });
-    saveState();
-
     const messages = [
       { role: 'user', content: `我原本遇到的事件是：\n${record.fact}` },
       {
         role: 'assistant',
         content: `${record.empathy}\n\n（課題分離：對方=${record.otherTask}；我=${record.myTask}）\n${record.followUpQuestion || ''}`
       },
-      ...record.chat.map((m) => ({ role: m.role, content: m.content }))
+      ...record.chat.map((m) => ({ role: m.role, content: m.content })),
+      { role: 'user', content: userReply }
     ];
 
     const reply = await callLLM({
@@ -831,6 +829,7 @@ ${memory}`;
       expectJson: false
     });
 
+    record.chat.push({ role: 'user', content: userReply, date: new Date().toISOString() });
     record.chat.push({ role: 'assistant', content: reply.trim(), date: new Date().toISOString() });
     saveState();
     return reply;
@@ -1077,55 +1076,71 @@ ${memory}`;
     const activeResult = ui.activeResultId ? state.conflicts.find((c) => c.id === ui.activeResultId) : null;
     const historyList = state.conflicts.filter((c) => ui.historyFilter === 'all' || c.domain === ui.historyFilter);
     const connected = isAIConnected();
+    const inSession = !ui.isAnalyzing && Boolean(activeResult);
 
     root.innerHTML = `
       <div class="stack">
-        <!-- SINGLE DIRECT INPUT WINDOW -->
-        <div class="composer-card">
-          <div class="ai-status-bar">
-            <div class="row" style="min-width:0;">
-              <span class="ai-status-dot ${connected ? 'online' : 'offline'}"></span>
-              <span style="font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                ${connected ? `真實心理師 AI 已連線（${esc(aiConfig.model)}）` : '尚未連線 AI（目前僅離線範本）'}
-              </span>
-            </div>
-            <button type="button" class="btn ${connected ? 'btn-ghost' : 'btn-tonal'} btn-sm" id="btn-open-ai-setup">
-              ${connected ? '更換設定' : '接入免費 AI'}
+        ${
+          inSession
+            ? `
+          <!-- FOCUSED SESSION TOP BAR -->
+          <div class="session-top-bar">
+            <button type="button" class="btn btn-tonal btn-sm" id="btn-new-incident">← 傾訴一件新事件</button>
+            <button type="button" class="btn ${connected ? 'btn-ghost' : 'btn-outline'} btn-sm" id="btn-open-ai-setup">
+              <span class="ai-status-dot ${connected ? 'online' : 'offline'}" style="margin-right:4px;"></span>
+              ${connected ? esc(aiConfig.model) : '接入免費 AI'}
             </button>
           </div>
+        `
+            : `
+          <!-- SINGLE DIRECT INPUT WINDOW -->
+          <div class="composer-card">
+            <div class="ai-status-bar">
+              <div class="row" style="min-width:0;">
+                <span class="ai-status-dot ${connected ? 'online' : 'offline'}"></span>
+                <span style="font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  ${connected ? `真實心理師 AI 已連線（${esc(aiConfig.model)}）` : '尚未連線 AI（目前僅離線範本）'}
+                </span>
+              </div>
+              <button type="button" class="btn ${connected ? 'btn-ghost' : 'btn-tonal'} btn-sm" id="btn-open-ai-setup">
+                ${connected ? '更換設定' : '接入免費 AI'}
+              </button>
+            </div>
 
-          <div>
-            <h2 class="composer-title">現在發生什麼事了？</h2>
-            <p class="composer-sub">${
-              connected
-                ? '直接把事情經過跟你的感覺打出來——心理師會細讀你的細節、結合你的記憶，親自思考回覆並陪你聊。'
-                : '直接輸入你遇到的家庭或職場事件；建議先點上方「接入免費 AI」，即可獲得像真人心理師一樣的逐字深度回覆。'
-            }</p>
-          </div>
+            <div>
+              <h2 class="composer-title">現在發生什麼事了？</h2>
+              <p class="composer-sub">${
+                connected
+                  ? '直接把事情經過跟你的感覺打出來——心理師會細讀你的細節、結合你的記憶，親自思考回覆並陪你繼續聊。'
+                  : '直接輸入你遇到的家庭或職場事件；建議先點上方「接入免費 AI」，即可獲得像真人心理師一樣的逐字深度回覆。'
+              }</p>
+            </div>
 
-          <textarea
-            id="main-composer-input"
-            class="composer-textarea"
-            placeholder="直接寫下剛發生的事或心情，越貼近你真實的感受越好…"
-            ${ui.isAnalyzing ? 'disabled' : ''}
-          >${esc(ui.composerText)}</textarea>
+            <textarea
+              id="main-composer-input"
+              class="composer-textarea"
+              placeholder="直接寫下剛發生的事或心情，越貼近你真實的感受越好…"
+              ${ui.isAnalyzing ? 'disabled' : ''}
+            >${esc(ui.composerText)}</textarea>
 
-          <div class="row" style="gap:8px;">
-            <button type="button" class="btn btn-primary" style="flex:1;" id="btn-run-analyze" ${ui.isAnalyzing ? 'disabled' : ''}>
-              ${ui.isAnalyzing ? '心理師正在思考中…' : connected ? '請心理師分析並回覆 →' : '先分類與分析 →'}
-            </button>
-            <button type="button" class="btn btn-tonal" id="btn-composer-breathe">先呼吸 60s</button>
-          </div>
+            <div class="row" style="gap:8px;">
+              <button type="button" class="btn btn-primary" style="flex:1;" id="btn-run-analyze" ${ui.isAnalyzing ? 'disabled' : ''}>
+                ${ui.isAnalyzing ? '心理師正在思考中…' : connected ? '請心理師分析並回覆 →' : '先分類與分析 →'}
+              </button>
+              <button type="button" class="btn btn-tonal" id="btn-composer-breathe">先呼吸 60s</button>
+            </div>
 
-          <div class="stack-xs">
-            <span class="field-hint">或點一個情境試試：</span>
-            <div class="example-prompts">
-              ${QUICK_EXAMPLES.map(
-                (ex, idx) => `<button type="button" class="example-pill" data-example-idx="${idx}" ${ui.isAnalyzing ? 'disabled' : ''}>${esc(ex.label)}</button>`
-              ).join('')}
+            <div class="stack-xs">
+              <span class="field-hint">或點一個情境試試：</span>
+              <div class="example-prompts">
+                ${QUICK_EXAMPLES.map(
+                  (ex, idx) => `<button type="button" class="example-pill" data-example-idx="${idx}" ${ui.isAnalyzing ? 'disabled' : ''}>${esc(ex.label)}</button>`
+                ).join('')}
+              </div>
             </div>
           </div>
-        </div>
+        `
+        }
 
         <!-- THINKING INDICATOR -->
         ${
@@ -1143,13 +1158,13 @@ ${memory}`;
         }
 
         <!-- ACTIVE ANALYSIS & THERAPIST DIALOGUE -->
-        ${!ui.isAnalyzing && activeResult ? renderAnalysisResultCardHTML(activeResult) : ''}
+        ${inSession ? renderAnalysisResultCardHTML(activeResult) : ''}
 
         <!-- RECENT HISTORY -->
         <div class="card stack-sm">
           <div>
             <h3 class="section-title">過往事件與會談紀錄 (${state.conflicts.length})</h3>
-            <p class="section-subtitle">點任一筆即可回看當時的回覆與繼續聊聊</p>
+            <p class="section-subtitle">點任一筆即可回看當時的回覆並繼續跟心理師聊</p>
           </div>
 
           <div class="chip-row">
@@ -1168,6 +1183,7 @@ ${memory}`;
                 ${historyList
                   .map((c) => {
                     const isCurrent = c.id === ui.activeResultId;
+                    const turns = (c.chat || []).length;
                     return `
                       <button type="button" class="card-subtle" style="text-align:left;width:100%;${
                         isCurrent ? 'border-color:var(--primary);background:var(--surface-tint);' : ''
@@ -1177,6 +1193,7 @@ ${memory}`;
                             <span class="badge ${domainBadgeClass(c.domain)}">${domainLabel(c.domain)}</span>
                             ${c.personName ? `<span class="badge badge-neutral">${esc(c.personName)}</span>` : ''}
                             ${c.aiGenerated ? `<span class="badge badge-calm">心理師 AI</span>` : ''}
+                            ${turns ? `<span class="badge badge-neutral">${Math.ceil(turns / 2)} 輪續聊</span>` : ''}
                             <span class="badge ${moodTone(c.moodBefore).cls} tabular">壓力 ${c.moodBefore}/10</span>
                           </div>
                           <span class="field-hint tabular">${formatShortDate(c.date)}</span>
@@ -1196,64 +1213,72 @@ ${memory}`;
       </div>
     `;
 
-    // Bind Composer
     root.querySelector('#btn-open-ai-setup').addEventListener('click', openAISettingsSheet);
-    root.querySelector('#btn-composer-breathe').addEventListener('click', openBreatherSheet);
 
-    const inputEl = root.querySelector('#main-composer-input');
-    inputEl.addEventListener('input', (e) => (ui.composerText = e.target.value));
-    inputEl.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !ui.isAnalyzing) {
-        e.preventDefault();
-        triggerAnalyze();
-      }
-    });
-
-    async function triggerAnalyze() {
-      const txt = inputEl.value.trim();
-      if (!txt) {
-        inputEl.focus();
-        return showToast('先簡單寫下你現在遇到的事情喔');
-      }
-
-      if (isAIConnected()) {
-        ui.isAnalyzing = true;
-        ui.composerText = txt;
+    if (inSession) {
+      root.querySelector('#btn-new-incident').addEventListener('click', () => {
+        ui.activeResultId = null;
+        ui.followupDraft = '';
         renderAnalyzeView();
-        try {
-          const result = await runAIAnalysis(txt);
-          ui.composerText = '';
-          ui.activeResultId = result.id;
-          ui.isAnalyzing = false;
-          renderAnalyzeView();
-          const card = document.getElementById('active-analysis-card');
-          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          showToast('心理師已針對這件事完成深度回覆');
-        } catch (err) {
-          ui.isAnalyzing = false;
-          renderAnalyzeView();
-          showToast(err.message || 'AI 連線失敗，請檢查 API Key 或網路');
-        }
-      } else {
-        const result = runOfflineFallbackAnalysis(txt);
-        ui.composerText = '';
-        ui.activeResultId = result.id;
-        renderAnalyzeView();
-        const card = document.getElementById('active-analysis-card');
-        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
-    }
-
-    root.querySelector('#btn-run-analyze').addEventListener('click', triggerAnalyze);
-    root.querySelectorAll('[data-example-idx]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ex = QUICK_EXAMPLES[Number(btn.dataset.exampleIdx)];
-        if (!ex) return;
-        ui.composerText = ex.text;
-        inputEl.value = ex.text;
-        triggerAnalyze();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       });
-    });
+    } else {
+      root.querySelector('#btn-composer-breathe').addEventListener('click', openBreatherSheet);
+      const inputEl = root.querySelector('#main-composer-input');
+      inputEl.addEventListener('input', (e) => (ui.composerText = e.target.value));
+      inputEl.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !ui.isAnalyzing) {
+          e.preventDefault();
+          triggerAnalyze();
+        }
+      });
+
+      async function triggerAnalyze() {
+        const txt = inputEl.value.trim();
+        if (!txt) {
+          inputEl.focus();
+          return showToast('先簡單寫下你現在遇到的事情喔');
+        }
+
+        if (isAIConnected()) {
+          ui.isAnalyzing = true;
+          ui.composerText = txt;
+          renderAnalyzeView();
+          try {
+            const result = await runAIAnalysis(txt);
+            ui.composerText = '';
+            ui.followupDraft = '';
+            ui.activeResultId = result.id;
+            ui.isAnalyzing = false;
+            renderAnalyzeView();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            showToast('心理師已回覆，可在下方直接繼續聊！');
+          } catch (err) {
+            ui.isAnalyzing = false;
+            renderAnalyzeView();
+            showToast(err.message || 'AI 連線失敗，請檢查 API Key 或網路');
+          }
+        } else {
+          const result = runOfflineFallbackAnalysis(txt);
+          ui.composerText = '';
+          ui.followupDraft = '';
+          ui.activeResultId = result.id;
+          renderAnalyzeView();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+
+      root.querySelector('#btn-run-analyze').addEventListener('click', triggerAnalyze);
+      root.querySelectorAll('[data-example-idx]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const ex = QUICK_EXAMPLES[Number(btn.dataset.exampleIdx)];
+          if (!ex) return;
+          ui.composerText = ex.text;
+          inputEl.value = ex.text;
+          triggerAnalyze();
+        });
+      });
+    }
 
     root.querySelectorAll('[data-h-filter]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -1264,13 +1289,13 @@ ${memory}`;
     root.querySelectorAll('[data-open-result]').forEach((b) =>
       b.addEventListener('click', () => {
         ui.activeResultId = b.dataset.openResult;
+        ui.followupDraft = '';
         renderAnalyzeView();
-        const card = document.getElementById('active-analysis-card');
-        if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       })
     );
 
-    if (!ui.isAnalyzing && activeResult) {
+    if (inSession) {
       bindResultCardEvents(root, activeResult);
     }
   }
@@ -1291,7 +1316,7 @@ ${memory}`;
             ? `
           <div class="offline-notice">
             <div style="flex:1;min-width:200px;">
-              <strong>目前為離線基礎範本</strong>：尚未接入 AI，因此回覆為固定參考格式。接入免費 Gemini API 後，每次輸入都會由心理師針對細節深度思考與連續對話。
+              <strong>目前為離線基礎範本</strong>：接入免費 Gemini API 後，就能針對你的細節逐字深度回覆與一來一往對話。
             </div>
             <button type="button" class="btn btn-primary btn-sm" id="res-setup-ai">立即接入免費 AI</button>
           </div>
@@ -1319,9 +1344,55 @@ ${memory}`;
         <div class="therapist-letter">
           <div class="therapist-letter-head">
             <span>心理師想對你說</span>
-            ${r.moodBefore >= 7 ? `<button type="button" class="btn btn-primary btn-sm" id="res-btn-breathe">先做 60 秒穩壓呼吸</button>` : ''}
+            ${r.moodBefore >= 7 ? `<button type="button" class="btn btn-primary btn-sm" id="res-btn-breathe">60 秒穩壓呼吸</button>` : ''}
           </div>
           <div>${esc(r.empathy)}</div>
+        </div>
+
+        <!-- 2. PROMINENT CONTINUOUS FOLLOW-UP INPUT RIGHT BELOW REPLY -->
+        <div class="followup-card" id="followup-section">
+          <div class="row-between">
+            <strong style="font-size:14.5px;color:var(--primary-text);">💬 繼續跟心理師聊／補充更多細節</strong>
+            <span class="field-hint">${isAIConnected() ? '支援多輪深入對話' : '需先接入 AI'}</span>
+          </div>
+
+          <div class="chat-thread" id="chat-thread-list">
+            ${r.followUpQuestion ? `<div class="chat-bubble chat-bubble-ai">${esc(r.followUpQuestion)}</div>` : ''}
+            ${chat
+              .map(
+                (m) =>
+                  `<div class="chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'}">${esc(m.content)}</div>`
+              )
+              .join('')}
+            ${
+              ui.isChatReplying && ui.pendingUserMsg
+                ? `<div class="chat-bubble chat-bubble-user">${esc(ui.pendingUserMsg)}</div>
+                   <div class="chat-bubble chat-bubble-ai" style="opacity:0.78;">心理師正在仔細閱讀並思考回覆…</div>`
+                : ''
+            }
+          </div>
+
+          <div class="chat-quick-chips">
+            <button type="button" class="chat-quick-chip" data-quick-reply="我想補充一個細節：">＋ 補充細節</button>
+            <button type="button" class="chat-quick-chip" data-quick-reply="可是我怕這樣回他會生氣或冷戰，該怎麼辦？">怕這樣回會起衝突</button>
+            <button type="button" class="chat-quick-chip" data-quick-reply="可以幫我把回覆的話術改得更溫和自然一點嗎？">幫我微調話術</button>
+          </div>
+
+          <div class="followup-composer">
+            <textarea
+              id="res-chat-input"
+              class="followup-textarea"
+              placeholder="${
+                isAIConnected()
+                  ? '直接接著回心理師，例如：補充對方剛又回了什麼、說出你的顧慮，或請心理師幫你修一句可以直接傳的訊息…'
+                  : '接入免費 Gemini AI 後，就能在這裡無限輪跟心理師繼續聊…'
+              }"
+              ${ui.isChatReplying ? 'disabled' : ''}
+            >${esc(ui.followupDraft || '')}</textarea>
+            <button type="button" class="btn btn-primary btn-block" id="res-chat-send" ${ui.isChatReplying ? 'disabled' : ''}>
+              ${ui.isChatReplying ? '心理師正在思考中…' : '送出給心理師繼續聊 ↑'}
+            </button>
+          </div>
         </div>
 
         <!-- Personal Memory Alerts -->
@@ -1355,37 +1426,7 @@ ${memory}`;
             : ''
         }
 
-        <!-- 2. Separation of Tasks -->
-        <div class="stack-xs">
-          <div class="field-label">這件事的課題分離</div>
-          <div class="task-split-grid">
-            <div class="task-box task-box-other">
-              <div class="task-box-title">對方的責任（不用你背）</div>
-              <div>${esc(r.otherTask || '')}</div>
-            </div>
-            <div class="task-box task-box-mine">
-              <div class="task-box-title">你真正能照顧自己的部分</div>
-              <div>${esc(r.myTask || '')}</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3. Reframe -->
-        ${
-          r.reframe
-            ? `<div class="kv-block stack-xs">
-                <div class="kv-label">換個角度看</div>
-                ${
-                  r.distortions?.length
-                    ? `<div class="row-wrap" style="gap:5px;">${r.distortions.map((d) => `<span class="badge badge-warn">${esc(d)}</span>`).join('')}</div>`
-                    : ''
-                }
-                <div style="color:var(--text);font-size:13.5px;line-height:1.6;">${esc(r.reframe)}</div>
-              </div>`
-            : ''
-        }
-
-        <!-- 4. Tailored 3-Tier Scripts -->
+        <!-- 3. Tailored 3-Tier Scripts -->
         <div class="stack-xs">
           <div class="field-label">
             <span>為這件事準備的 3 種回覆方案</span>
@@ -1411,7 +1452,36 @@ ${memory}`;
             .join('')}
         </div>
 
-        <!-- 5. Next Steps -->
+        <!-- 4. Separation of Tasks -->
+        <div class="stack-xs">
+          <div class="field-label">這件事的課題分離</div>
+          <div class="task-split-grid">
+            <div class="task-box task-box-other">
+              <div class="task-box-title">對方的責任（不用你背）</div>
+              <div>${esc(r.otherTask || '')}</div>
+            </div>
+            <div class="task-box task-box-mine">
+              <div class="task-box-title">你真正能照顧自己的部分</div>
+              <div>${esc(r.myTask || '')}</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Reframe & Next Steps -->
+        ${
+          r.reframe
+            ? `<div class="kv-block stack-xs">
+                <div class="kv-label">換個角度看</div>
+                ${
+                  r.distortions?.length
+                    ? `<div class="row-wrap" style="gap:5px;">${r.distortions.map((d) => `<span class="badge badge-warn">${esc(d)}</span>`).join('')}</div>`
+                    : ''
+                }
+                <div style="color:var(--text);font-size:13.5px;line-height:1.6;">${esc(r.reframe)}</div>
+              </div>`
+            : ''
+        }
+
         ${
           r.nextSteps?.length
             ? `<div class="kv-block stack-xs">
@@ -1421,31 +1491,7 @@ ${memory}`;
             : ''
         }
 
-        <!-- 6. Multi-turn Follow-up Conversation with Psychotherapist -->
-        <div class="followup-box">
-          <div class="field-label">
-            <span>繼續跟心理師聊聊這件事</span>
-            <span class="field-hint">${isAIConnected() ? '一對一延續對話' : '需先接入 AI'}</span>
-          </div>
-          <div class="chat-thread">
-            ${r.followUpQuestion ? `<div class="chat-bubble chat-bubble-ai">${esc(r.followUpQuestion)}</div>` : ''}
-            ${chat
-              .map(
-                (m) =>
-                  `<div class="chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'}">${esc(m.content)}</div>`
-              )
-              .join('')}
-            ${ui.isChatReplying ? `<div class="chat-bubble chat-bubble-ai" style="opacity:0.75;">心理師正在回覆中…</div>` : ''}
-          </div>
-          <div class="chat-input-row">
-            <textarea id="res-chat-input" placeholder="${
-              isAIConnected() ? '例如：可是如果我這樣講，他一定會冷戰一整週怎麼辦…' : '接入免費 Gemini AI 後即可在這裡繼續追問對話…'
-            }" ${ui.isChatReplying ? 'disabled' : ''}></textarea>
-            <button type="button" class="btn btn-primary btn-sm" id="res-chat-send" ${ui.isChatReplying ? 'disabled' : ''}>送出</button>
-          </div>
-        </div>
-
-        <!-- 7. Mood Cool Down Slider -->
+        <!-- 6. Mood Cool Down Slider -->
         <div class="kv-block stack-xs">
           <div class="row-between">
             <span class="kv-label" style="margin:0;">聊完後，現在心裡壓力降到幾分？</span>
@@ -1519,23 +1565,46 @@ ${memory}`;
     // Multi-turn follow-up chat
     const chatInput = root.querySelector('#res-chat-input');
     const chatSend = root.querySelector('#res-chat-send');
+    chatInput.addEventListener('input', (e) => {
+      ui.followupDraft = e.target.value;
+    });
+
+    root.querySelectorAll('[data-quick-reply]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const text = chip.dataset.quickReply;
+        chatInput.value = text;
+        ui.followupDraft = text;
+        chatInput.focus();
+      });
+    });
+
     async function handleChatSend() {
       const msg = chatInput.value.trim();
-      if (!msg) return;
+      if (!msg) {
+        chatInput.focus();
+        return showToast('先輸入想跟心理師說的話喔');
+      }
       if (!isAIConnected()) {
         openAISettingsSheet();
         return showToast('請先填入免費 Gemini API Key 即可直接對話');
       }
       ui.isChatReplying = true;
+      ui.pendingUserMsg = msg;
+      ui.followupDraft = '';
       renderAnalyzeView();
+      const sec = document.getElementById('followup-section');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'end' });
+
       try {
         await sendFollowUpToAI(r, msg);
       } catch (err) {
-        showToast(err.message || '回覆失敗，請稍後再試');
+        ui.followupDraft = msg;
+        showToast(err.message || '回覆失敗，文字已保留，請重試');
       } finally {
         ui.isChatReplying = false;
+        ui.pendingUserMsg = '';
         renderAnalyzeView();
-        const inp = document.querySelector('#res-chat-input');
+        const inp = document.getElementById('res-chat-input');
         if (inp) inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
