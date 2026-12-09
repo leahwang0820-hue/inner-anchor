@@ -121,7 +121,8 @@
           provider: 'gemini',
           apiKey: '',
           model: 'gemini-2.5-flash',
-          baseUrl: 'https://api.openai.com/v1'
+          baseUrl: 'https://api.openai.com/v1',
+          geminiHost: 'studio'
         };
       }
       const parsed = JSON.parse(raw);
@@ -129,10 +130,11 @@
         provider: parsed.provider === 'openai' ? 'openai' : 'gemini',
         apiKey: String(parsed.apiKey || '').trim(),
         model: String(parsed.model || (parsed.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash')).trim(),
-        baseUrl: String(parsed.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '')
+        baseUrl: String(parsed.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
+        geminiHost: parsed.geminiHost === 'vertex' ? 'vertex' : 'studio'
       };
     } catch (_) {
-      return { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash', baseUrl: 'https://api.openai.com/v1' };
+      return { provider: 'gemini', apiKey: '', model: 'gemini-2.5-flash', baseUrl: 'https://api.openai.com/v1', geminiHost: 'studio' };
     }
   }
 
@@ -143,7 +145,8 @@
       provider: next.provider === 'openai' ? 'openai' : 'gemini',
       apiKey: String(next.apiKey || '').trim(),
       model: String(next.model || '').trim() || (next.provider === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash'),
-      baseUrl: String(next.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, '')
+      baseUrl: String(next.baseUrl || 'https://api.openai.com/v1').trim().replace(/\/+$/, ''),
+      geminiHost: next.geminiHost === 'vertex' ? 'vertex' : 'studio'
     };
     try {
       localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(aiConfig));
@@ -621,10 +624,6 @@ ${memory}`;
     if (!isAIConnected()) throw new Error('尚未設定 AI API Key');
 
     if (aiConfig.provider === 'gemini') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        aiConfig.model
-      )}:generateContent?key=${encodeURIComponent(aiConfig.apiKey)}`;
-
       const contents = messages.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: m.content }]
@@ -639,19 +638,44 @@ ${memory}`;
         }
       };
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
-      });
+      const postGemini = async (hostMode) => {
+        const modelEnc = encodeURIComponent(aiConfig.model);
+        const url =
+          hostMode === 'vertex'
+            ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${modelEnc}:generateContent`
+            : `https://generativelanguage.googleapis.com/v1beta/models/${modelEnc}:generateContent`;
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const errMsg = data?.error?.message || `HTTP ${res.status}`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': aiConfig.apiKey
+          },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json().catch(() => ({}));
+        return { res, data };
+      };
+
+      const primaryHost = aiConfig.geminiHost === 'vertex' ? 'vertex' : 'studio';
+      let attempt = await postGemini(primaryHost);
+
+      // Google AQ. keys may be bound to either AI Studio or Vertex AI Express; auto-fallback on 401/403
+      if (!attempt.res.ok && (attempt.res.status === 401 || attempt.res.status === 403) && aiConfig.apiKey.startsWith('AQ.')) {
+        const altHost = primaryHost === 'studio' ? 'vertex' : 'studio';
+        const fallback = await postGemini(altHost);
+        if (fallback.res.ok) {
+          saveAIConfig({ ...aiConfig, geminiHost: altHost });
+          attempt = fallback;
+        }
+      }
+
+      if (!attempt.res.ok) {
+        const errMsg = attempt.data?.error?.message || `HTTP ${attempt.res.status}`;
         throw new Error(`Gemini 連線錯誤：${errMsg}`);
       }
 
-      const text = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+      const text = attempt.data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
       if (!text.trim()) throw new Error('Gemini 回傳內容為空，請稍後再試');
       return text;
     }
@@ -1607,15 +1631,14 @@ ${memory}`;
           <label class="field-label" for="ai-model">模型名稱</label>
           <input id="ai-model" class="input" value="${esc(aiConfig.model)}" placeholder="gemini-2.5-flash">
           <div class="template-pills" id="model-presets">
-            <button type="button" class="template-pill" data-pick-model="gemini-2.5-flash">gemini-2.5-flash（推薦）</button>
+            <button type="button" class="template-pill" data-pick-model="gemini-2.5-flash">gemini-2.5-flash（推薦免費）</button>
             <button type="button" class="template-pill" data-pick-model="gemini-2.5-pro">gemini-2.5-pro（更深入）</button>
-            <button type="button" class="template-pill" data-pick-model="gpt-4o-mini">gpt-4o-mini</button>
           </div>
         </div>
 
         <div class="field">
           <label class="field-label" for="ai-key">API Key *</label>
-          <input type="password" id="ai-key" class="input" value="${esc(aiConfig.apiKey)}" placeholder="貼上你的 API Key（AIza... 或 sk-...）" autocomplete="off">
+          <input type="password" id="ai-key" class="input" value="${esc(aiConfig.apiKey)}" placeholder="貼上你的金鑰（AQ.... / AIza... 或 sk-...）" autocomplete="off">
         </div>
 
         <div id="ai-test-status" class="field-hint"></div>
@@ -1631,32 +1654,46 @@ ${memory}`;
     const form = document.getElementById('ai-cfg-form');
     const provSel = form.querySelector('#ai-provider');
     const modelIn = form.querySelector('#ai-model');
+    const keyIn = form.querySelector('#ai-key');
     const baseWrap = form.querySelector('#openai-baseurl-wrap');
     const gemGuide = form.querySelector('#gemini-guide');
     const statusEl = form.querySelector('#ai-test-status');
     const submitBtn = form.querySelector('#btn-test-save-ai');
 
-    provSel.addEventListener('change', () => {
-      const isGem = provSel.value === 'gemini';
+    const syncProviderUI = (prov) => {
+      const isGem = prov === 'gemini';
+      provSel.value = prov;
       gemGuide.classList.toggle('hidden', !isGem);
       baseWrap.classList.toggle('hidden', isGem);
-      if (isGem && !modelIn.value.startsWith('gemini')) modelIn.value = 'gemini-2.5-flash';
-      if (!isGem && modelIn.value.startsWith('gemini')) modelIn.value = 'gpt-4o-mini';
-    });
+      if (isGem && !modelIn.value.toLowerCase().includes('gemini')) modelIn.value = 'gemini-2.5-flash';
+      if (!isGem && modelIn.value.toLowerCase().includes('gemini')) modelIn.value = 'gpt-4o-mini';
+    };
+
+    const autoDetectKeyProvider = (rawKey) => {
+      const k = rawKey.trim();
+      if (k.startsWith('AQ.') || k.startsWith('AIza')) {
+        if (provSel.value !== 'gemini') {
+          syncProviderUI('gemini');
+          statusEl.style.color = 'var(--calm)';
+          statusEl.textContent = '✓ 已自動辨識為 Google Gemini 金鑰（AQ. / AIza），已為你切換為 Google Gemini！';
+        }
+      } else if (k.startsWith('sk-')) {
+        if (provSel.value !== 'openai') {
+          syncProviderUI('openai');
+          statusEl.style.color = 'var(--calm)';
+          statusEl.textContent = '✓ 已自動辨識為 OpenAI 金鑰（sk-），已切換為 OpenAI 相容模式。';
+        }
+      }
+    };
+
+    provSel.addEventListener('change', () => syncProviderUI(provSel.value));
+    keyIn.addEventListener('input', () => autoDetectKeyProvider(keyIn.value));
 
     form.querySelectorAll('[data-pick-model]').forEach((b) => {
       b.addEventListener('click', () => {
         const m = b.dataset.pickModel;
         modelIn.value = m;
-        if (m.startsWith('gemini')) {
-          provSel.value = 'gemini';
-          gemGuide.classList.remove('hidden');
-          baseWrap.classList.add('hidden');
-        } else {
-          provSel.value = 'openai';
-          gemGuide.classList.add('hidden');
-          baseWrap.classList.remove('hidden');
-        }
+        syncProviderUI(m.startsWith('gemini') ? 'gemini' : 'openai');
       });
     });
 
@@ -1673,19 +1710,24 @@ ${memory}`;
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const key = form.querySelector('#ai-key').value.trim();
+      const key = keyIn.value.trim();
       if (!key) return showToast('請先貼上 API Key');
+
+      // Guard against Google key accidentally sent to OpenAI
+      autoDetectKeyProvider(key);
 
       const prevCfg = { ...aiConfig };
       saveAIConfig({
         provider: provSel.value,
         apiKey: key,
         model: modelIn.value.trim(),
-        baseUrl: form.querySelector('#ai-baseurl').value.trim()
+        baseUrl: form.querySelector('#ai-baseurl').value.trim(),
+        geminiHost: 'studio'
       });
 
       submitBtn.disabled = true;
       submitBtn.textContent = '測試連線中…';
+      statusEl.style.color = 'var(--text-secondary)';
       statusEl.textContent = '正在向 AI 傳送測試訊號…';
 
       try {
