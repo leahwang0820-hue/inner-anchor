@@ -1,7 +1,7 @@
 {
   "name": "心錨 InnerAnchor",
   "short_name": "心錨",
-  "description": "處理家庭與職場心理內耗的本機優先 Android PWA — 衝突拆解、人物界線、情緒趨勢與個人記憶庫。",
+  "description": "直接輸入現在發生的家庭或職場困擾，心錨幫你自動分類、拆解課題、重構想法與生成三力道回覆方案。",
   "id": "./",
   "start_url": "./index.html",
   "scope": "./",
@@ -35,17 +35,17 @@
   ],
   "shortcuts": [
     {
+      "name": "說出發生什麼事",
+      "short_name": "立即分析",
+      "description": "直接輸入當下困擾，自動分類與給出行動方案",
+      "url": "./index.html#analyze",
+      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+    },
+    {
       "name": "60 秒穩壓呼吸",
       "short_name": "穩壓呼吸",
       "description": "立即開啟 60 秒生理降溫呼吸錨定",
       "url": "./index.html#breathe",
-      "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "衝突拆解室",
-      "short_name": "衝突拆解",
-      "description": "課題分離、認知重構與三力道界線話術",
-      "url": "./index.html#lab",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {

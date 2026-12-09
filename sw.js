@@ -1,4 +1,4 @@
-const CACHE_NAME = 'inner-anchor-v1.0.0';
+const CACHE_NAME = 'inner-anchor-v2.0.0';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -38,7 +38,6 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: network first with offline cache fallback
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
@@ -52,7 +51,6 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static assets: cache first, then update in background (stale-while-revalidate)
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
