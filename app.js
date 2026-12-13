@@ -490,14 +490,145 @@
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch (_) {
+      // Quota guard: gently prune oldest saved screenshot thumbnails while preserving all text records
+      for (let i = state.conflicts.length - 1; i >= 0; i--) {
+        const c = state.conflicts[i];
+        let trimmed = false;
+        if (c.images?.length) {
+          c.images = [];
+          trimmed = true;
+        }
+        if (c.chat?.length) {
+          c.chat.forEach((m) => {
+            if (m.images?.length) {
+              m.images = [];
+              trimmed = true;
+            }
+          });
+        }
+        if (trimmed) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            showToast('儲存空間已自動清理最舊截圖縮圖，文字紀錄皆完整保留');
+            updateChromeStatus();
+            return;
+          } catch (_) {}
+        }
+      }
       showToast('本機儲存空間不足，請先匯出 JSON 備份');
     }
     updateChromeStatus();
   }
 
+  const MAX_ATTACH_IMAGES = 4;
+
+  function resizeDataUrl(imgEl, maxEdge, quality) {
+    let w = imgEl.naturalWidth || imgEl.width;
+    let h = imgEl.naturalHeight || imgEl.height;
+    if (Math.max(w, h) > maxEdge) {
+      const ratio = maxEdge / Math.max(w, h);
+      w = Math.max(1, Math.round(w * ratio));
+      h = Math.max(1, Math.round(h * ratio));
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(imgEl, 0, 0, w, h);
+    return canvas.toDataURL('image/jpeg', quality);
+  }
+
+  function processImageFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith('image/')) {
+        return reject(new Error('請選擇圖片或截圖檔案'));
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('讀取圖片失敗'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('無法解析圖片格式'));
+        img.onload = () => {
+          try {
+            // High-res JPEG (max 1440px) so fine Chinese LINE/Teams text stays razor sharp for AI vision
+            const apiDataUrl = resizeDataUrl(img, 1440, 0.85);
+            // Compact thumbnail (max 480px) for lightweight localStorage history
+            const thumbDataUrl = resizeDataUrl(img, 480, 0.7);
+            resolve({
+              id: uid(),
+              mimeType: 'image/jpeg',
+              apiDataUrl,
+              thumbDataUrl,
+              name: file.name || 'screenshot.jpg'
+            });
+          } catch (err) {
+            reject(err);
+          }
+        };
+        img.src = String(reader.result);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function addFilesToAttachmentList(fileList, listKey) {
+    const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith('image/'));
+    if (!files.length) return;
+    const current = ui[listKey] || [];
+    const remain = MAX_ATTACH_IMAGES - current.length;
+    if (remain <= 0) {
+      showToast(`單次最多可附 ${MAX_ATTACH_IMAGES} 張截圖`);
+      return;
+    }
+    const toProcess = files.slice(0, remain);
+    if (files.length > remain) {
+      showToast(`單次最多 ${MAX_ATTACH_IMAGES} 張，已選取前 ${remain} 張`);
+    }
+    let added = 0;
+    for (const f of toProcess) {
+      try {
+        const item = await processImageFile(f);
+        current.push(item);
+        added++;
+      } catch (err) {
+        showToast(err.message || '截圖處理失敗');
+      }
+    }
+    if (added > 0) {
+      ui[listKey] = current;
+      renderAnalyzeView();
+      showToast(`已附上 ${added} 張截圖`);
+    }
+  }
+
+  function openImageLightbox(src) {
+    if (!src) return;
+    const existing = document.getElementById('image-lightbox');
+    if (existing) existing.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'image-lightbox';
+    wrap.className = 'lightbox-backdrop';
+    wrap.innerHTML = `
+      <img class="lightbox-img" src="${esc(src)}" alt="截圖預覽">
+      <button type="button" class="btn btn-tonal btn-sm" id="btn-close-lightbox">關閉預覽</button>
+    `;
+    const close = () => wrap.remove();
+    wrap.addEventListener('click', (e) => {
+      if (e.target === wrap || e.target.id === 'btn-close-lightbox') close();
+    });
+    document.body.appendChild(wrap);
+  }
+
   const ui = {
     activeTab: 'analyze',
     composerText: '',
+    composerImages: [],
+    followupDraft: '',
+    followupImages: [],
+    pendingUserMsg: '',
+    pendingUserImages: [],
     isAnalyzing: false,
     isChatReplying: false,
     activeResultId: null,
@@ -562,22 +693,23 @@
 你的回覆原則（非常重要）：
 1. 絕對禁止官腔、禁止空泛雞湯、禁止罐頭標準化回覆、禁止高姿態說教。
 2. 你必須真正「聽見」當事人剛才輸入的具體事件細節、字裡行間的委屈、兩難與沒說出口的害怕，直接針對這一件具體的事回應，就像一對一坐在諮商室裡真誠對話一樣。
-3. 善用下方的「當事人長期記憶檔案」與「重要人物記憶庫」：如果這件事跟過去某位人物、地雷或內耗模式呼應，請自然溫柔地點出來。
-4. 給出的 3 種力道回覆話術（溫和緩衝／堅定清晰／果斷止損）必須完全為「這件具體的事、這個人」量身撰寫，使用台灣人真實會在 LINE、Teams 或當面講出口的自然口語，不要像翻譯書或公關稿。
-5. 使用自然溫暖的繁體中文（台灣用語）。
-6. 安全倫理：若當事人流露明確的自傷、輕生或立即危險意圖，請先以最溫柔穩定的語氣陪伴，並提供台灣 24 小時免費 1925 安心專線、張老師 1980 或生命線 1995。
+3. 若當事人附上了對話截圖（例如 LINE、Teams、Slack、Email 或簡訊截圖），請仔細閱讀截圖中雙方的每一句原話、語氣、標點、時間點與互動權力動態，直接引用截圖中的關鍵語句來拆解與回應，並針對「對方最後說的那句話」給出最自然貼合的實際回覆台詞。
+4. 善用下方的「當事人長期記憶檔案」與「重要人物記憶庫」：如果這件事跟過去某位人物、地雷或內耗模式呼應，請自然溫柔地點出來。
+5. 給出的 3 種力道回覆話術（溫和緩衝／堅定清晰／果斷止損）必須完全為「這件具體的事、這個人」量身撰寫，使用台灣人真實會在 LINE、Teams 或當面講出口的自然口語，不要像翻譯書或公關稿。
+6. 使用自然溫暖的繁體中文（台灣用語）。
+7. 安全倫理：若當事人流露明確的自傷、輕生或立即危險意圖，請先以最溫柔穩定的語氣陪伴，並提供台灣 24 小時免費 1925 安心專線、張老師 1980 或生命線 1995。
 
 ${memory}`;
 
     if (!expectJson) {
       return `${base}
 
-現在你正在與當事人針對剛才的事件進行延續對話。請直接用自然、有溫度、具體且深入的心理師口吻回覆（約 150～320 字），不需要再輸出 JSON，直接像真人心理師那樣回應他剛才說的顧慮或追問，必要時幫忙調整具體回覆台詞。`;
+現在你正在與當事人針對剛才的事件進行延續對話。請直接用自然、有溫度、具體且深入的心理師口吻回覆（約 150～320 字），不需要再輸出 JSON；若當事人附上了新的對話截圖，請仔細讀完截圖裡對方最新說的話再回應，必要時直接幫忙寫出最適合回傳的一句話。`;
     }
 
     return `${base}
 
-請針對當事人剛輸入的事件，回傳「嚴格合法的 JSON 物件」（不要任何多餘說明文字），欄位格式如下：
+請針對當事人剛輸入的事件（包含附上的任何對話截圖），回傳「嚴格合法的 JSON 物件」（不要任何多餘說明文字），欄位格式如下：
 {
   "domain": "family 或 work 或 self",
   "personName": "事件中的主要對象稱呼（若已存在於人物記憶庫請沿用同名；若無特定對象請留空字串）",
@@ -585,7 +717,7 @@ ${memory}`;
   "scenarioTitle": "為這次具體事件下一個精準貼切的小標題（14字內，反映具體細節而非籠統分類）",
   "emotions": ["具體情緒1", "具體情緒2"],
   "stressScore": 1到10的整數,
-  "therapistResponse": "以真人資深心理師口吻寫給當事人的深度回覆（200～360字，可分 2～3 段）：先精準承接他敘述裡的具體細節與背後沒說出口的感受，再溫柔拆解這段互動裡真正的心理拉扯或權力動態，讓他覺得『你真的看懂我發生什麼事了』。",
+  "therapistResponse": "以真人資深心理師口吻寫給當事人的深度回覆（200～360字，可分 2～3 段）：先精準承接他敘述或截圖裡的具體細節與背後沒說出口的感受，再溫柔拆解這段互動裡真正的心理拉扯或權力動態，讓他覺得『你真的看懂我發生什麼事了』。",
   "otherTask": "針對這件具體事件，屬於對方自己該負責的部分（具體寫出細節）",
   "myTask": "針對這件具體事件，當事人此刻真正要照顧好自己的部分（具體寫出細節）",
   "distortions": ["偵測到的思維陷阱或內耗點（1～2個，若無可為空陣列）"],
@@ -622,14 +754,35 @@ ${memory}`;
     }
   }
 
+  function dataUrlToBase64(dataUrl) {
+    const idx = String(dataUrl || '').indexOf(',');
+    return idx >= 0 ? dataUrl.slice(idx + 1) : String(dataUrl || '');
+  }
+
   async function callLLM({ systemPrompt, messages, expectJson = false }) {
     if (!isAIConnected()) throw new Error('尚未設定 AI API Key');
 
     if (aiConfig.provider === 'gemini') {
-      const contents = messages.map((m) => ({
-        role: m.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: m.content }]
-      }));
+      const contents = messages.map((m) => {
+        const parts = [];
+        if (m.content) parts.push({ text: m.content });
+        if (Array.isArray(m.images)) {
+          m.images.forEach((img) => {
+            const src = img.apiDataUrl || img.dataUrl || img.thumbDataUrl;
+            if (!src) return;
+            parts.push({
+              inlineData: {
+                mimeType: img.mimeType || 'image/jpeg',
+                data: dataUrlToBase64(src)
+              }
+            });
+          });
+        }
+        return {
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts
+        };
+      });
 
       const body = {
         systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -692,12 +845,25 @@ ${memory}`;
       return text;
     }
 
-    // OpenAI-compatible API
+    // OpenAI-compatible API (multimodal vision supported)
     const url = `${aiConfig.baseUrl}/chat/completions`;
+    const formattedMsgs = messages.map((m) => {
+      if (Array.isArray(m.images) && m.images.length) {
+        const contentArr = [];
+        if (m.content) contentArr.push({ type: 'text', text: m.content });
+        m.images.forEach((img) => {
+          const src = img.apiDataUrl || img.dataUrl || img.thumbDataUrl;
+          if (src) contentArr.push({ type: 'image_url', image_url: { url: src } });
+        });
+        return { role: m.role, content: contentArr };
+      }
+      return { role: m.role, content: m.content };
+    });
+
     const body = {
       model: aiConfig.model,
       temperature: expectJson ? 0.72 : 0.78,
-      messages: [{ role: 'system', content: systemPrompt }, ...messages],
+      messages: [{ role: 'system', content: systemPrompt }, ...formattedMsgs],
       ...(expectJson ? { response_format: { type: 'json_object' } } : {})
     };
 
@@ -720,11 +886,16 @@ ${memory}`;
     return text;
   }
 
-  async function runAIAnalysis(rawText) {
+  async function runAIAnalysis(rawText, images = []) {
     const systemPrompt = buildTherapistSystemPrompt(true);
+    const hasImgs = images.length > 0;
+    const promptText = rawText
+      ? `以下是我剛剛發生的事${hasImgs ? `（並附上了 ${images.length} 張對話截圖，請務必仔細閱讀截圖裡的每一句話）` : ''}，請以心理師視角完整回覆我：\n\n${rawText}`
+      : `我附上了 ${images.length} 張對話截圖，請仔細閱讀截圖中雙方的對話內容與語氣，以心理師視角幫我分類、拆解並給回覆建議。`;
+
     const rawResp = await callLLM({
       systemPrompt,
-      messages: [{ role: 'user', content: `以下是我剛剛發生的事，請以心理師視角完整回覆我：\n\n${rawText}` }],
+      messages: [{ role: 'user', content: promptText, images }],
       expectJson: true
     });
 
@@ -759,7 +930,8 @@ ${memory}`;
       }
     }
 
-    const alerts = findPersonalAlerts(rawText, domain, linkedPerson);
+    const factText = rawText || `（附上 ${images.length} 張對話截圖）`;
+    const alerts = findPersonalAlerts(factText, domain, linkedPerson);
 
     const record = {
       id: uid(),
@@ -773,7 +945,8 @@ ${memory}`;
       emotions: Array.isArray(parsed.emotions) && parsed.emotions.length ? parsed.emotions.slice(0, 3) : ['緊繃'],
       moodBefore: score,
       moodAfter: Math.max(2, score - 2),
-      fact: rawText,
+      fact: factText,
+      images: images.map((im) => ({ id: im.id, mimeType: im.mimeType, thumbDataUrl: im.thumbDataUrl })),
       empathy: String(parsed.therapistResponse || ''),
       otherTask: String(parsed.otherTask || ''),
       myTask: String(parsed.myTask || ''),
@@ -811,16 +984,21 @@ ${memory}`;
     return record;
   }
 
-  async function sendFollowUpToAI(record, userReply) {
+  async function sendFollowUpToAI(record, userReply, images = []) {
     record.chat = record.chat || [];
+    const displayText = userReply || `（附上 ${images.length} 張新截圖）`;
+    const aiText = userReply
+      ? `${userReply}${images.length ? `\n（附上 ${images.length} 張新對話截圖，請仔細閱讀截圖內容後回覆）` : ''}`
+      : `我附上了 ${images.length} 張新的對話截圖，請幫我看看對方最新的回覆並告訴我怎麼應對比較好。`;
+
     const messages = [
-      { role: 'user', content: `我原本遇到的事件是：\n${record.fact}` },
+      { role: 'user', content: `我原本遇到的事件是：\n${record.fact}`, images: record.images || [] },
       {
         role: 'assistant',
         content: `${record.empathy}\n\n（課題分離：對方=${record.otherTask}；我=${record.myTask}）\n${record.followUpQuestion || ''}`
       },
-      ...record.chat.map((m) => ({ role: m.role, content: m.content })),
-      { role: 'user', content: userReply }
+      ...record.chat.map((m) => ({ role: m.role, content: m.content, images: m.images || [] })),
+      { role: 'user', content: aiText, images }
     ];
 
     const reply = await callLLM({
@@ -829,7 +1007,12 @@ ${memory}`;
       expectJson: false
     });
 
-    record.chat.push({ role: 'user', content: userReply, date: new Date().toISOString() });
+    record.chat.push({
+      role: 'user',
+      content: displayText,
+      images: images.map((im) => ({ id: im.id, mimeType: im.mimeType, thumbDataUrl: im.thumbDataUrl })),
+      date: new Date().toISOString()
+    });
     record.chat.push({ role: 'assistant', content: reply.trim(), date: new Date().toISOString() });
     saveState();
     return reply;
@@ -938,8 +1121,8 @@ ${memory}`;
     return alerts;
   }
 
-  function runOfflineFallbackAnalysis(rawText) {
-    const text = rawText.trim();
+  function runOfflineFallbackAnalysis(rawText, images = []) {
+    const text = rawText.trim() || (images.length ? `（附上 ${images.length} 張對話截圖）` : '');
     const { person, isNew } = detectPersonOffline(text);
     const domain = detectDomainOffline(text, person);
     const { emotions, score } = detectEmotionsOffline(text);
@@ -969,7 +1152,8 @@ ${memory}`;
       moodBefore: score,
       moodAfter: Math.max(2, score - 2),
       fact: text,
-      empathy: `先停下來深呼吸。面對「${text.slice(0, 26)}${text.length > 26 ? '…' : ''}」這件事，會覺得${emotions.join('、')}完全合理。\n\n（目前為離線模式，僅提供基礎結構整理；接入上方免費 Gemini AI 後，心理師會針對你寫的每個細節逐字深度回應並陪你一來一往討論。）`,
+      images: images.map((im) => ({ id: im.id, mimeType: im.mimeType, thumbDataUrl: im.thumbDataUrl })),
+      empathy: `先停下來深呼吸。面對「${text.slice(0, 26)}${text.length > 26 ? '…' : ''}」這件事，會覺得${emotions.join('、')}完全合理。\n\n（目前為離線模式，無法自動辨識圖片文字；接入上方免費 Gemini AI 後，心理師就會直接讀懂你附上的對話截圖並針對細節深度回應。）`,
       otherTask: `${who}的情緒反應、期待方式或溝通態度，屬於對方自己要負責的課題。`,
       myTask: '先穩定自己的身體狀態，決定這次要投入多少能量回應，不勉強委屈自己。',
       distortions: ['留意是否把對方的情緒當成自己的責任'],
@@ -1119,13 +1303,42 @@ ${memory}`;
             <textarea
               id="main-composer-input"
               class="composer-textarea"
-              placeholder="直接寫下剛發生的事或心情，越貼近你真實的感受越好…"
+              placeholder="直接寫下剛發生的事或心情，也可以直接點下方「附上對話截圖」（只附截圖不打字也可以）…"
               ${ui.isAnalyzing ? 'disabled' : ''}
             >${esc(ui.composerText)}</textarea>
 
+            <!-- Screenshot attachment bar & thumbnails -->
+            <div class="attach-bar">
+              <div class="row">
+                <button type="button" class="btn btn-outline btn-sm" id="btn-attach-main-img" ${ui.isAnalyzing ? 'disabled' : ''}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  附上對話截圖${ui.composerImages.length ? ` (${ui.composerImages.length}/${MAX_ATTACH_IMAGES})` : ''}
+                </button>
+                <input type="file" id="input-main-img" accept="image/*" multiple class="sr-only">
+              </div>
+              <span class="field-hint">支援 LINE／Teams／信件截圖（可多選或直接貼上）</span>
+            </div>
+
+            ${
+              ui.composerImages.length
+                ? `<div class="thumb-strip">
+                    ${ui.composerImages
+                      .map(
+                        (im) => `
+                      <div class="thumb-item">
+                        <img src="${esc(im.thumbDataUrl)}" alt="已附截圖" data-zoom-img="${esc(im.apiDataUrl || im.thumbDataUrl)}">
+                        <button type="button" class="thumb-remove" data-rm-main-img="${im.id}" aria-label="移除這張截圖">×</button>
+                      </div>
+                    `
+                      )
+                      .join('')}
+                  </div>`
+                : ''
+            }
+
             <div class="row" style="gap:8px;">
               <button type="button" class="btn btn-primary" style="flex:1;" id="btn-run-analyze" ${ui.isAnalyzing ? 'disabled' : ''}>
-                ${ui.isAnalyzing ? '心理師正在思考中…' : connected ? '請心理師分析並回覆 →' : '先分類與分析 →'}
+                ${ui.isAnalyzing ? '心理師正在讀圖與思考中…' : connected ? '請心理師分析並回覆 →' : '先分類與分析 →'}
               </button>
               <button type="button" class="btn btn-tonal" id="btn-composer-breathe">先呼吸 60s</button>
             </div>
@@ -1149,7 +1362,7 @@ ${memory}`;
           <div class="thinking-card">
             <div class="thinking-pulse"></div>
             <div class="stack-xs">
-              <strong style="font-size:15px;">心理師正在細讀你的經歷…</strong>
+              <strong style="font-size:15px;">心理師正在細讀你的${ui.composerImages.length ? '截圖與' : ''}經歷…</strong>
               <span class="field-hint">正在結合你的性格、情緒地雷與人物記憶思考最適合這件事的回應，約需 3～8 秒</span>
             </div>
           </div>
@@ -1184,6 +1397,7 @@ ${memory}`;
                   .map((c) => {
                     const isCurrent = c.id === ui.activeResultId;
                     const turns = (c.chat || []).length;
+                    const imgCount = (c.images || []).length;
                     return `
                       <button type="button" class="card-subtle" style="text-align:left;width:100%;${
                         isCurrent ? 'border-color:var(--primary);background:var(--surface-tint);' : ''
@@ -1193,6 +1407,7 @@ ${memory}`;
                             <span class="badge ${domainBadgeClass(c.domain)}">${domainLabel(c.domain)}</span>
                             ${c.personName ? `<span class="badge badge-neutral">${esc(c.personName)}</span>` : ''}
                             ${c.aiGenerated ? `<span class="badge badge-calm">心理師 AI</span>` : ''}
+                            ${imgCount ? `<span class="badge badge-neutral">📷 ${imgCount}張截圖</span>` : ''}
                             ${turns ? `<span class="badge badge-neutral">${Math.ceil(turns / 2)} 輪續聊</span>` : ''}
                             <span class="badge ${moodTone(c.moodBefore).cls} tabular">壓力 ${c.moodBefore}/10</span>
                           </div>
@@ -1207,7 +1422,7 @@ ${memory}`;
                   })
                   .join('')}
               </div>`
-              : `<div class="card-subtle"><div class="memory-item-body">目前還沒有紀錄。直接在上方視窗說說最近發生什麼事吧！</div></div>`
+              : `<div class="card-subtle"><div class="memory-item-body">目前還沒有紀錄。直接在上方視窗說說最近發生什麼事，或直接附上截圖吧！</div></div>`
           }
         </div>
       </div>
@@ -1219,13 +1434,44 @@ ${memory}`;
       root.querySelector('#btn-new-incident').addEventListener('click', () => {
         ui.activeResultId = null;
         ui.followupDraft = '';
+        ui.followupImages = [];
         renderAnalyzeView();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       });
     } else {
       root.querySelector('#btn-composer-breathe').addEventListener('click', openBreatherSheet);
       const inputEl = root.querySelector('#main-composer-input');
+      const mainImgBtn = root.querySelector('#btn-attach-main-img');
+      const mainImgInput = root.querySelector('#input-main-img');
+
+      mainImgBtn.addEventListener('click', () => {
+        mainImgInput.value = '';
+        mainImgInput.click();
+      });
+      mainImgInput.addEventListener('change', (e) => {
+        if (e.target.files?.length) addFilesToAttachmentList(e.target.files, 'composerImages');
+      });
+
+      root.querySelectorAll('[data-rm-main-img]').forEach((b) => {
+        b.addEventListener('click', () => {
+          ui.composerImages = ui.composerImages.filter((x) => x.id !== b.dataset.rmMainImg);
+          renderAnalyzeView();
+        });
+      });
+
+      root.querySelectorAll('[data-zoom-img]').forEach((img) => {
+        img.addEventListener('click', () => openImageLightbox(img.dataset.zoomImg));
+      });
+
       inputEl.addEventListener('input', (e) => (ui.composerText = e.target.value));
+      inputEl.addEventListener('paste', (e) => {
+        const items = Array.from(e.clipboardData?.items || []);
+        const imgFiles = items.filter((it) => it.type.startsWith('image/')).map((it) => it.getAsFile()).filter(Boolean);
+        if (imgFiles.length) {
+          e.preventDefault();
+          addFilesToAttachmentList(imgFiles, 'composerImages');
+        }
+      });
       inputEl.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !ui.isAnalyzing) {
           e.preventDefault();
@@ -1235,9 +1481,10 @@ ${memory}`;
 
       async function triggerAnalyze() {
         const txt = inputEl.value.trim();
-        if (!txt) {
+        const imgs = [...ui.composerImages];
+        if (!txt && !imgs.length) {
           inputEl.focus();
-          return showToast('先簡單寫下你現在遇到的事情喔');
+          return showToast('先寫下發生的事情，或點下方附上對話截圖喔');
         }
 
         if (isAIConnected()) {
@@ -1245,9 +1492,11 @@ ${memory}`;
           ui.composerText = txt;
           renderAnalyzeView();
           try {
-            const result = await runAIAnalysis(txt);
+            const result = await runAIAnalysis(txt, imgs);
             ui.composerText = '';
+            ui.composerImages = [];
             ui.followupDraft = '';
+            ui.followupImages = [];
             ui.activeResultId = result.id;
             ui.isAnalyzing = false;
             renderAnalyzeView();
@@ -1259,9 +1508,11 @@ ${memory}`;
             showToast(err.message || 'AI 連線失敗，請檢查 API Key 或網路');
           }
         } else {
-          const result = runOfflineFallbackAnalysis(txt);
+          const result = runOfflineFallbackAnalysis(txt, imgs);
           ui.composerText = '';
+          ui.composerImages = [];
           ui.followupDraft = '';
+          ui.followupImages = [];
           ui.activeResultId = result.id;
           renderAnalyzeView();
           window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1290,6 +1541,7 @@ ${memory}`;
       b.addEventListener('click', () => {
         ui.activeResultId = b.dataset.openResult;
         ui.followupDraft = '';
+        ui.followupImages = [];
         renderAnalyzeView();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       })
@@ -1337,7 +1589,21 @@ ${memory}`;
 
         <div class="stack-xs">
           <div style="font-size:16.5px;font-weight:700;color:var(--text);">${esc(r.scenarioLabel || '事件整理')}</div>
-          <div class="card-subtle" style="font-size:13px;color:var(--text-secondary);">「${esc(r.fact)}」</div>
+          <div class="card-subtle" style="font-size:13px;color:var(--text-secondary);">
+            <div>「${esc(r.fact)}」</div>
+            ${
+              r.images?.length
+                ? `<div class="msg-images">
+                    ${r.images
+                      .map(
+                        (im) =>
+                          `<img class="msg-img-thumb" src="${esc(im.thumbDataUrl)}" alt="附上的截圖" data-zoom-img="${esc(im.thumbDataUrl)}">`
+                      )
+                      .join('')}
+                  </div>`
+                : ''
+            }
+          </div>
         </div>
 
         <!-- 1. Psychotherapist Deep Response -->
@@ -1353,7 +1619,7 @@ ${memory}`;
         <div class="followup-card" id="followup-section">
           <div class="row-between">
             <strong style="font-size:14.5px;color:var(--primary-text);">💬 繼續跟心理師聊／補充更多細節</strong>
-            <span class="field-hint">${isAIConnected() ? '支援多輪深入對話' : '需先接入 AI'}</span>
+            <span class="field-hint">${isAIConnected() ? '支援文字與續傳截圖' : '需先接入 AI'}</span>
           </div>
 
           <div class="chat-thread" id="chat-thread-list">
@@ -1361,12 +1627,35 @@ ${memory}`;
             ${chat
               .map(
                 (m) =>
-                  `<div class="chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'}">${esc(m.content)}</div>`
+                  `<div class="chat-bubble ${m.role === 'user' ? 'chat-bubble-user' : 'chat-bubble-ai'}">
+                    <div>${esc(m.content)}</div>
+                    ${
+                      m.images?.length
+                        ? `<div class="msg-images">
+                            ${m.images
+                              .map(
+                                (im) =>
+                                  `<img class="msg-img-thumb" src="${esc(im.thumbDataUrl)}" alt="對話截圖" data-zoom-img="${esc(im.thumbDataUrl)}">`
+                              )
+                              .join('')}
+                          </div>`
+                        : ''
+                    }
+                  </div>`
               )
               .join('')}
             ${
-              ui.isChatReplying && ui.pendingUserMsg
-                ? `<div class="chat-bubble chat-bubble-user">${esc(ui.pendingUserMsg)}</div>
+              ui.isChatReplying && (ui.pendingUserMsg || ui.pendingUserImages.length)
+                ? `<div class="chat-bubble chat-bubble-user">
+                     <div>${esc(ui.pendingUserMsg || `（附上 ${ui.pendingUserImages.length} 張新截圖）`)}</div>
+                     ${
+                       ui.pendingUserImages.length
+                         ? `<div class="msg-images">${ui.pendingUserImages
+                             .map((im) => `<img class="msg-img-thumb" src="${esc(im.thumbDataUrl)}" alt="截圖">`)
+                             .join('')}</div>`
+                         : ''
+                     }
+                   </div>
                    <div class="chat-bubble chat-bubble-ai" style="opacity:0.78;">心理師正在仔細閱讀並思考回覆…</div>`
                 : ''
             }
@@ -1384,11 +1673,38 @@ ${memory}`;
               class="followup-textarea"
               placeholder="${
                 isAIConnected()
-                  ? '直接接著回心理師，例如：補充對方剛又回了什麼、說出你的顧慮，或請心理師幫你修一句可以直接傳的訊息…'
+                  ? '直接接著回心理師，或點下方附上對方最新傳來的對話截圖…'
                   : '接入免費 Gemini AI 後，就能在這裡無限輪跟心理師繼續聊…'
               }"
               ${ui.isChatReplying ? 'disabled' : ''}
             >${esc(ui.followupDraft || '')}</textarea>
+
+            <div class="attach-bar">
+              <button type="button" class="btn btn-outline btn-sm" id="btn-attach-chat-img" ${ui.isChatReplying ? 'disabled' : ''}>
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                附上新截圖${ui.followupImages.length ? ` (${ui.followupImages.length}/${MAX_ATTACH_IMAGES})` : ''}
+              </button>
+              <input type="file" id="input-chat-img" accept="image/*" multiple class="sr-only">
+              <span class="field-hint">可只附對方最新截圖直接送出</span>
+            </div>
+
+            ${
+              ui.followupImages.length
+                ? `<div class="thumb-strip">
+                    ${ui.followupImages
+                      .map(
+                        (im) => `
+                      <div class="thumb-item">
+                        <img src="${esc(im.thumbDataUrl)}" alt="待傳截圖" data-zoom-img="${esc(im.apiDataUrl || im.thumbDataUrl)}">
+                        <button type="button" class="thumb-remove" data-rm-chat-img="${im.id}" aria-label="移除這張截圖">×</button>
+                      </div>
+                    `
+                      )
+                      .join('')}
+                  </div>`
+                : ''
+            }
+
             <button type="button" class="btn btn-primary btn-block" id="res-chat-send" ${ui.isChatReplying ? 'disabled' : ''}>
               ${ui.isChatReplying ? '心理師正在思考中…' : '送出給心理師繼續聊 ↑'}
             </button>
@@ -1524,6 +1840,10 @@ ${memory}`;
     const brBtn = root.querySelector('#res-btn-breathe');
     if (brBtn) brBtn.addEventListener('click', openBreatherSheet);
 
+    root.querySelectorAll('[data-zoom-img]').forEach((img) => {
+      img.addEventListener('click', () => openImageLightbox(img.dataset.zoomImg));
+    });
+
     root.querySelectorAll('[data-res-copy]').forEach((b) =>
       b.addEventListener('click', () => copyText(r.scripts[b.dataset.resCopy], '已複製回覆話術！'))
     );
@@ -1562,11 +1882,36 @@ ${memory}`;
       });
     }
 
-    // Multi-turn follow-up chat
+    // Multi-turn follow-up chat + screenshot attachment
     const chatInput = root.querySelector('#res-chat-input');
     const chatSend = root.querySelector('#res-chat-send');
+    const chatImgBtn = root.querySelector('#btn-attach-chat-img');
+    const chatImgInput = root.querySelector('#input-chat-img');
+
+    chatImgBtn.addEventListener('click', () => {
+      chatImgInput.value = '';
+      chatImgInput.click();
+    });
+    chatImgInput.addEventListener('change', (e) => {
+      if (e.target.files?.length) addFilesToAttachmentList(e.target.files, 'followupImages');
+    });
+    root.querySelectorAll('[data-rm-chat-img]').forEach((b) => {
+      b.addEventListener('click', () => {
+        ui.followupImages = ui.followupImages.filter((x) => x.id !== b.dataset.rmChatImg);
+        renderAnalyzeView();
+      });
+    });
+
     chatInput.addEventListener('input', (e) => {
       ui.followupDraft = e.target.value;
+    });
+    chatInput.addEventListener('paste', (e) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgFiles = items.filter((it) => it.type.startsWith('image/')).map((it) => it.getAsFile()).filter(Boolean);
+      if (imgFiles.length) {
+        e.preventDefault();
+        addFilesToAttachmentList(imgFiles, 'followupImages');
+      }
     });
 
     root.querySelectorAll('[data-quick-reply]').forEach((chip) => {
@@ -1580,29 +1925,34 @@ ${memory}`;
 
     async function handleChatSend() {
       const msg = chatInput.value.trim();
-      if (!msg) {
+      const imgs = [...ui.followupImages];
+      if (!msg && !imgs.length) {
         chatInput.focus();
-        return showToast('先輸入想跟心理師說的話喔');
+        return showToast('先輸入想跟心理師說的話，或附上新截圖喔');
       }
       if (!isAIConnected()) {
         openAISettingsSheet();
-        return showToast('請先填入免費 Gemini API Key 即可直接對話');
+        return showToast('請先填入免費 Gemini API Key 即可直接讀圖對話');
       }
       ui.isChatReplying = true;
       ui.pendingUserMsg = msg;
+      ui.pendingUserImages = imgs;
       ui.followupDraft = '';
+      ui.followupImages = [];
       renderAnalyzeView();
       const sec = document.getElementById('followup-section');
       if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'end' });
 
       try {
-        await sendFollowUpToAI(r, msg);
+        await sendFollowUpToAI(r, msg, imgs);
       } catch (err) {
         ui.followupDraft = msg;
-        showToast(err.message || '回覆失敗，文字已保留，請重試');
+        ui.followupImages = imgs;
+        showToast(err.message || '回覆失敗，文字與截圖已保留，請重試');
       } finally {
         ui.isChatReplying = false;
         ui.pendingUserMsg = '';
+        ui.pendingUserImages = [];
         renderAnalyzeView();
         const inp = document.getElementById('res-chat-input');
         if (inp) inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
