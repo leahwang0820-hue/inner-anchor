@@ -540,42 +540,70 @@
     return canvas.toDataURL('image/jpeg', quality);
   }
 
+  function isLikelyImageFile(file) {
+    if (!file) return false;
+    if (file.type && file.type.startsWith('image/')) return true;
+    // Android DocumentProvider / Screenshots folder sometimes returns empty file.type
+    if (!file.type && (!file.name || /\.(png|jpe?g|webp|gif|bmp|heic|heif|avif)$/i.test(file.name))) return true;
+    return /\.(png|jpe?g|webp|gif|bmp|heic|heif|avif)$/i.test(file.name || '');
+  }
+
   function processImageFile(file) {
     return new Promise((resolve, reject) => {
-      if (!file || !file.type || !file.type.startsWith('image/')) {
+      if (!isLikelyImageFile(file)) {
         return reject(new Error('請選擇圖片或截圖檔案'));
       }
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error('讀取圖片失敗'));
-      reader.onload = () => {
-        const img = new Image();
-        img.onerror = () => reject(new Error('無法解析圖片格式'));
-        img.onload = () => {
-          try {
-            // High-res JPEG (max 1440px) so fine Chinese LINE/Teams text stays razor sharp for AI vision
-            const apiDataUrl = resizeDataUrl(img, 1440, 0.85);
-            // Compact thumbnail (max 480px) for lightweight localStorage history
-            const thumbDataUrl = resizeDataUrl(img, 480, 0.7);
-            resolve({
-              id: uid(),
-              mimeType: 'image/jpeg',
-              apiDataUrl,
-              thumbDataUrl,
-              name: file.name || 'screenshot.jpg'
-            });
-          } catch (err) {
-            reject(err);
-          }
-        };
-        img.src = String(reader.result);
+      const handleImgLoaded = (img, revokeUrl) => {
+        try {
+          const apiDataUrl = resizeDataUrl(img, 1440, 0.85);
+          const thumbDataUrl = resizeDataUrl(img, 480, 0.7);
+          if (revokeUrl) URL.revokeObjectURL(revokeUrl);
+          resolve({
+            id: uid(),
+            mimeType: 'image/jpeg',
+            apiDataUrl,
+            thumbDataUrl,
+            name: file.name || 'screenshot.jpg'
+          });
+        } catch (err) {
+          if (revokeUrl) URL.revokeObjectURL(revokeUrl);
+          reject(err);
+        }
       };
-      reader.readAsDataURL(file);
+
+      const loadViaReader = () => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('讀取截圖失敗'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('無法解析圖片格式，請改選 PNG 或 JPG 截圖'));
+          img.onload = () => handleImgLoaded(img, null);
+          img.src = String(reader.result);
+        };
+        reader.readAsDataURL(file);
+      };
+
+      if (window.URL && URL.createObjectURL) {
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => handleImgLoaded(img, objUrl);
+        img.onerror = () => {
+          URL.revokeObjectURL(objUrl);
+          loadViaReader();
+        };
+        img.src = objUrl;
+      } else {
+        loadViaReader();
+      }
     });
   }
 
   async function addFilesToAttachmentList(fileList, listKey) {
-    const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith('image/'));
-    if (!files.length) return;
+    const files = Array.from(fileList || []).filter(isLikelyImageFile);
+    if (!files.length) {
+      showToast('未讀取到圖片檔，請重新從相簿選擇截圖');
+      return;
+    }
     const current = ui[listKey] || [];
     const remain = MAX_ATTACH_IMAGES - current.length;
     if (remain <= 0) {
@@ -1307,17 +1335,12 @@ ${memory}`;
               ${ui.isAnalyzing ? 'disabled' : ''}
             >${esc(ui.composerText)}</textarea>
 
-            <!-- Screenshot attachment bar & thumbnails -->
-            <div class="attach-bar">
-              <div class="row">
-                <button type="button" class="btn btn-outline btn-sm" id="btn-attach-main-img" ${ui.isAnalyzing ? 'disabled' : ''}>
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-                  附上對話截圖${ui.composerImages.length ? ` (${ui.composerImages.length}/${MAX_ATTACH_IMAGES})` : ''}
-                </button>
-                <input type="file" id="input-main-img" accept="image/*" multiple class="sr-only">
-              </div>
-              <span class="field-hint">支援 LINE／Teams／信件截圖（可多選或直接貼上）</span>
-            </div>
+            <!-- Prominent Native Screenshot Upload Button (works natively on all Android browsers/PWAs) -->
+            <label class="upload-drop-btn" id="btn-attach-main-img">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+              <span>📷 傳對話截圖／從相簿選取${ui.composerImages.length ? `（已選 ${ui.composerImages.length}/${MAX_ATTACH_IMAGES} 張）` : '（最多 4 張）'}</span>
+              <input type="file" id="input-main-img" accept="image/*" multiple ${ui.isAnalyzing ? 'disabled' : ''}>
+            </label>
 
             ${
               ui.composerImages.length
@@ -1441,15 +1464,12 @@ ${memory}`;
     } else {
       root.querySelector('#btn-composer-breathe').addEventListener('click', openBreatherSheet);
       const inputEl = root.querySelector('#main-composer-input');
-      const mainImgBtn = root.querySelector('#btn-attach-main-img');
       const mainImgInput = root.querySelector('#input-main-img');
 
-      mainImgBtn.addEventListener('click', () => {
-        mainImgInput.value = '';
-        mainImgInput.click();
-      });
       mainImgInput.addEventListener('change', (e) => {
-        if (e.target.files?.length) addFilesToAttachmentList(e.target.files, 'composerImages');
+        const picked = e.target.files;
+        if (picked && picked.length) addFilesToAttachmentList(picked, 'composerImages');
+        e.target.value = '';
       });
 
       root.querySelectorAll('[data-rm-main-img]').forEach((b) => {
@@ -1679,14 +1699,11 @@ ${memory}`;
               ${ui.isChatReplying ? 'disabled' : ''}
             >${esc(ui.followupDraft || '')}</textarea>
 
-            <div class="attach-bar">
-              <button type="button" class="btn btn-outline btn-sm" id="btn-attach-chat-img" ${ui.isChatReplying ? 'disabled' : ''}>
-                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-                附上新截圖${ui.followupImages.length ? ` (${ui.followupImages.length}/${MAX_ATTACH_IMAGES})` : ''}
-              </button>
-              <input type="file" id="input-chat-img" accept="image/*" multiple class="sr-only">
-              <span class="field-hint">可只附對方最新截圖直接送出</span>
-            </div>
+            <label class="upload-drop-btn" id="btn-attach-chat-img">
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+              <span>📷 傳新截圖／從相簿選取${ui.followupImages.length ? `（已選 ${ui.followupImages.length}/${MAX_ATTACH_IMAGES} 張）` : ''}</span>
+              <input type="file" id="input-chat-img" accept="image/*" multiple ${ui.isChatReplying ? 'disabled' : ''}>
+            </label>
 
             ${
               ui.followupImages.length
@@ -1885,15 +1902,12 @@ ${memory}`;
     // Multi-turn follow-up chat + screenshot attachment
     const chatInput = root.querySelector('#res-chat-input');
     const chatSend = root.querySelector('#res-chat-send');
-    const chatImgBtn = root.querySelector('#btn-attach-chat-img');
     const chatImgInput = root.querySelector('#input-chat-img');
 
-    chatImgBtn.addEventListener('click', () => {
-      chatImgInput.value = '';
-      chatImgInput.click();
-    });
     chatImgInput.addEventListener('change', (e) => {
-      if (e.target.files?.length) addFilesToAttachmentList(e.target.files, 'followupImages');
+      const picked = e.target.files;
+      if (picked && picked.length) addFilesToAttachmentList(picked, 'followupImages');
+      e.target.value = '';
     });
     root.querySelectorAll('[data-rm-chat-img]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -2558,9 +2572,12 @@ ${memory}`;
         </div>
 
         <div class="card stack-xs">
-          <h3 class="section-title">Android PWA 安裝狀態</h3>
+          <h3 class="section-title">Android PWA 安裝與版本（v3.5・支援傳截圖）</h3>
           <p class="section-subtitle">${isStandalone ? '✅ 已以獨立 App 模式運行。' : ui.deferredInstallPrompt ? '📲 可立即安裝到主畫面。' : '點 Chrome 右上角「⋮」→「安裝應用程式」即可加到主畫面。'}</p>
-          ${!isStandalone && ui.deferredInstallPrompt ? `<button type="button" class="btn btn-primary btn-sm" id="t-install-now">立即安裝到主畫面</button>` : ''}
+          <div class="row-wrap" style="margin-top:4px;">
+            ${!isStandalone && ui.deferredInstallPrompt ? `<button type="button" class="btn btn-primary btn-sm" id="t-install-now">立即安裝到主畫面</button>` : ''}
+            <button type="button" class="btn btn-outline btn-sm" id="t-force-refresh">檢查並更新至最新版（不影響記憶）</button>
+          </div>
         </div>
       </div>
     `;
@@ -2576,6 +2593,20 @@ ${memory}`;
     if (rel) rel.addEventListener('click', () => { if (confirm('確定覆蓋目前資料並重新載入範例嗎？')) { const t = state.meta.theme; state = createDemoState(); state.meta.theme = t; ui.activeResultId = null; saveState(); renderActiveTab(); showToast('已載入範例資料'); } });
     const inst = container.querySelector('#t-install-now');
     if (inst) inst.addEventListener('click', triggerPWAInstall);
+    container.querySelector('#t-force-refresh').addEventListener('click', async () => {
+      showToast('正在清除舊快取並重新載入最新版…');
+      try {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(keys.map((k) => caches.delete(k)));
+        }
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map((r) => r.update()));
+        }
+      } catch (_) {}
+      window.location.reload();
+    });
   }
 
   // --------------------------------------------------------------------------
@@ -2842,7 +2873,22 @@ ${memory}`;
   }
 
   function initPWA() {
-    if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+    if ('serviceWorker' in navigator) {
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (swReloading) return;
+        swReloading = true;
+        window.location.reload();
+      });
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => {
+            reg.update().catch(() => {});
+          })
+          .catch(() => {});
+      });
+    }
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault(); ui.deferredInstallPrompt = e;
       if (sessionStorage.getItem(INSTALL_DISMISS_KEY) !== '1') document.getElementById('install-banner').classList.remove('hidden');
